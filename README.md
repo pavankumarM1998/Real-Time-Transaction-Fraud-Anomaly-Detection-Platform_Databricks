@@ -1,12 +1,12 @@
 # Real-Time Transaction Fraud & Anomaly Detection Platform
 
-A production-grade, enterprise Lakehouse platform for real-time transaction processing, anomaly detection, rolling velocity feature calculation, and low-latency machine learning inference powered by **Databricks**, **Apache Spark Structured Streaming**, **Delta Lake**, **Unity Catalog**, and **MLflow**.
+A personal Databricks project: a Lakehouse platform for real-time transaction processing, anomaly detection, rolling velocity feature calculation, and low-latency machine learning inference powered by **Databricks**, **Apache Spark Structured Streaming**, **Delta Lake**, **Unity Catalog**, and **MLflow**.
 
 ---
 
 ## 🏗️ Architecture & Component Overview
 
-The platform implements a unified streaming and batch Medallion Lakehouse architecture designed for zero data loss, sub-second anomaly detection, dynamic threshold routing, and full auditability.
+The platform implements a unified streaming and batch Medallion Lakehouse architecture designed for streaming anomaly detection, dynamic threshold routing, and full auditability.
 
 ```
 Real-Time-Transaction-Fraud-Anomaly-Detection-Platform/
