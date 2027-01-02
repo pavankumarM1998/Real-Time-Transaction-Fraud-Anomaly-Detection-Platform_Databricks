@@ -8,7 +8,7 @@ Everything is in the catalog `fraud_detection`. All times are in UTC and all amo
 |---|---|
 | `bronze.incoming` | New payment files. The live job watches this folder. |
 | `bronze.files` | Files that were already looked at, in the folders `accepted`, `rejected` and `reference` |
-| `bronze.checkpoints` | The notes of Auto Loader about which files it has read |
+| `bronze.checkpoints` | The notes of the three streams: which files and payments they have read |
 
 A payment file is a CSV file named `transactions_<yyyymmdd>_<hhmmss>_<number>.csv`, with these 14 columns in this order:
 
@@ -46,7 +46,10 @@ A payment file is a CSV file named `transactions_<yyyymmdd>_<hhmmss>_<number>.cs
 | `control.file_log` | a file received | Accepted or rejected, and why |
 | `control.model_status` | a model version | Test results, threshold, and which version is active |
 | `control.reconciliation_results` | a check in a run | Expected and actual value, PASS or FAIL |
+| `control.fraud_rules` | a fraud rule | Reason, points and condition. `07_score` writes it, and the instant check reads it. |
+| `control.instant_decisions` | an answer of the instant check | Decision, score and how many seconds it took. Bad payments are not saved here. |
 | `ml.fraud_detection_model` (model) | | Every version of the fraud model |
+| `fraud_detection_model` (serving endpoint) | | The active version, online for the instant check |
 
 ## Columns that explain a decision
 

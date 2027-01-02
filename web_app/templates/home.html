@@ -22,7 +22,8 @@
 {% endblock %}
 {% block content %}
 <h1>Send a test payment</h1>
-<p class="soft">Each payment goes to Databricks as a file. The live job starts by itself, scores the payment and decides: allow, review or block. All customers and shops are made up.</p>
+<p class="soft">You get an instant decision: allow, review or block. The payment also goes to Databricks as a file, where the live job checks it fully and records the decision. All customers and shops are made up.</p>
+<p class="soft" id="ready" role="status">Instant check: getting ready. This can take a minute.</p>
 {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 
 <h2>Ready-made tests</h2>
@@ -65,4 +66,16 @@
   </label>
   <div class="wide"><button class="primary">Send payment</button></div>
 </form>
+
+<script>
+  const ready = document.getElementById("ready");
+  fetch("/wake")
+    .then((response) => response.json())
+    .then((answer) => {
+      ready.textContent = answer.ready
+        ? "Instant check: ready."
+        : "Instant check: the model is not available now, so the rules decide alone.";
+    })
+    .catch(() => { ready.textContent = "Instant check: no answer from the web page server."; });
+</script>
 {% endblock %}

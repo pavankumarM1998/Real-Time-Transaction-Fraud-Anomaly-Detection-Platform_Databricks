@@ -16,8 +16,9 @@
 # MAGIC | A file with a wrong name | The file is rejected |
 # MAGIC | The model is not available | The rules decide alone |
 # MAGIC | A step stops before it has saved everything | The next run repairs it, and nothing is counted twice |
+# MAGIC | The whole silver table is deleted | The next run builds it again from bronze, and no score changes |
 # MAGIC
-# MAGIC Run it by hand. It takes about 12 minutes, because it waits for the live job, just like a real payment. **The test payments are deleted at the end.**
+# MAGIC Run it by hand. It takes 12 to 20 minutes, because it waits for the live job, just like a real payment. **The test payments are deleted at the end.**
 
 # COMMAND ----------
 
@@ -173,8 +174,8 @@ check("File name that was used before", "FILE_ALREADY_RECEIVED", reject_reason(f
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## A step stops before it has saved everything
-# MAGIC We take the good payment out of gold, as if `08_gold` had stopped halfway. Then we run all the live steps again, without any new file. The payment must come back, and no table may grow.
+# MAGIC ## A step stops halfway, and a table is lost
+# MAGIC We take the good payment out of gold, as if `08_gold` had stopped halfway. We also delete the whole silver table. Then we run all the live steps again, without any new file. Everything must come back, no table may grow, and no score may change.
 
 # COMMAND ----------
 
@@ -185,14 +186,17 @@ def count_rows():
 
 
 rows_before = count_rows()
+last_score_before = number("SELECT MAX(scored_at) FROM silver.transaction_scores")
 
 spark.sql(f"DELETE FROM {gold} WHERE transaction_id = '{test_id}_1'")
+spark.sql("DROP TABLE silver.transactions")
 
 for step in ["05_bronze", "06_silver", "07_score", "08_gold", "09_reconciliation"]:
     dbutils.notebook.run(f"./{step}", 600)
 
 check("The lost payment is back in gold", 1, number(f"SELECT COUNT(*) FROM {gold} WHERE transaction_id = '{test_id}_1'"))
-check("Running every step again adds nothing twice", rows_before, count_rows())
+check("Silver is back, and no table has grown", rows_before, count_rows())
+check("No payment was scored again", last_score_before, number("SELECT MAX(scored_at) FROM silver.transaction_scores"))
 
 # COMMAND ----------
 

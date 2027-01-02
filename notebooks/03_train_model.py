@@ -179,7 +179,8 @@ with mlflow.start_run(run_name="fraud_logistic_regression"):
     saved_model = mlflow.sklearn.log_model(
         model,
         name="model",
-        signature=infer_signature(train[features], model.predict_proba(train[features])[:, 1]),
+        signature=infer_signature(train[features], model.predict_proba(train[features])),
+        pyfunc_predict_fn="predict_proba",  # answer with a probability, and not only with yes or no
     )
 
 registered = mlflow.register_model(saved_model.model_uri, model_name)

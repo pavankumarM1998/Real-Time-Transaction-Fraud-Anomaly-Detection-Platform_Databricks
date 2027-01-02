@@ -13,6 +13,7 @@ import pytest
 PROJECT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT / "web_app"))
 
+import instant_check  # noqa: E402
 import payments as web_page  # noqa: E402
 
 
@@ -41,6 +42,23 @@ def test_bronze_accepts_the_file_names():
 
 def test_training_and_scoring_use_the_same_numbers_in_the_same_order():
     assert find_value("03_train_model", "features") == find_value("07_score", "features")
+
+
+def test_instant_check_uses_the_same_numbers_as_the_model():
+    assert instant_check.FEATURES == find_value("03_train_model", "features")
+
+
+@pytest.mark.parametrize("rule_score, probability, expected", [
+    (0, 0.0, ("ALLOW", 0.0)),
+    (50, 0.5, ("REVIEW", 50.0)),
+    (50, 0.9, ("BLOCK", 78.0)),
+    (5, 0.35, ("ALLOW", 26.0)),
+    (0, 0.4, ("REVIEW", 28.0)),    # below 30, but the model reached its threshold
+    (50, None, ("REVIEW", 50)),    # without the model, the rules decide alone
+    (60, None, ("BLOCK", 60)),
+])
+def test_instant_decision(rule_score, probability, expected):
+    assert instant_check.decide(rule_score, probability, threshold=0.4) == expected
 
 
 def test_there_are_seven_rules():

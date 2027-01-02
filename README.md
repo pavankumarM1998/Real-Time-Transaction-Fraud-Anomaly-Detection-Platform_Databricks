@@ -1,26 +1,36 @@
 # Real-Time Transaction Fraud & Anomaly Detection on Databricks
 
-An end-to-end project that checks card and UPI payments for fraud. A payment arrives as a file, and a few minutes later it has a fraud score, a reason and a decision: **allow, review or block**. Nobody has to run anything by hand.
+An end-to-end project that checks card and UPI payments for fraud. Every payment gets a fraud score, the reasons and a decision: **allow, review or block**. Nobody has to run anything by hand.
+
+Each payment is decided twice:
+
+- **Instant decision, after about 2 seconds.** The web page runs one SQL query and asks the online model.
+- **Recorded decision, after about two minutes.** A Databricks job checks the payment fully, saves every step and proves that nothing was lost.
+
+Both use the same rules, the same model and the same formula.
 
 It combines rules that a person can read with a machine learning model. If the model is not available, the rules decide alone, so no payment is left without an answer.
 
-This is a personal portfolio project. All customers, merchants and payments are simulated.
+This is a personal portfolio project. All customers, merchants and payments are simulated. Only one separate test uses a public file of real card payments.
 
 **[Step-by-step build guide (PDF)](./Fraud_Detection_Step_by_Step_Guide.pdf)** · **[Guided tour notebook](./notebooks/00_how_it_works.py)** · **[Data dictionary](./docs/data_dictionary.md)**
 
 ## Highlights
 
-- **Starts by itself.** A Databricks job runs when a payment file arrives, and Auto Loader reads the new payments as a stream.
+- **Answers in seconds.** The instant check remembers the last payments of a customer, also the ones the job has not seen yet.
+- **Starts by itself.** A Databricks job runs when a payment file arrives.
+- **Streams from start to score.** Bronze, silver and the scores read only the payments that are new.
 - **Sees bursts.** Every payment is compared with what the same customer did in the last 5, 10 and 30 minutes.
 - **Explains itself.** Each decision keeps its score and the rules that matched.
 - **Keeps working without the model.** The seven rules take over, and this is tested.
+- **Tested on real card payments too.** The same training method was tried on a public file of 284,807 real payments.
 - **Reconciled on every run.** 22 checks prove that no payment was lost, counted twice or changed. If one fails, the job fails.
 - **Safe to run again.** Any notebook cell can be repeated without an error or double counting.
 - **Questions in plain English.** A Genie chat answers from a view with no personal details, and is tested with 20 benchmark questions.
 
 ## Architecture
 
-![Payments flow from a web page through bronze, silver, scoring and gold in Databricks to a chat and back to the web page](./docs/images/architecture.png)
+![The web page sends each payment to an instant check, and as a file through bronze, silver, score and gold. Both use the active model from MLflow.](./docs/images/architecture.png)
 
 There are two jobs, both defined in [`databricks.yml`](./databricks.yml).
 
@@ -32,20 +42,23 @@ There are two jobs, both defined in [`databricks.yml`](./databricks.yml).
 | [`02_reference_data`](./notebooks/02_reference_data.py) | Loads 50,000 customers, 5,000 merchants and 250,000 past payments marked as fraud or not. |
 | [`03_train_model`](./notebooks/03_train_model.py) | Trains the model, tests it on unseen payments and saves it with MLflow. Only a model that is good enough becomes active. |
 | [`04_first_payments`](./notebooks/04_first_payments.py) | Sends the first 252,000 payments. |
+| [`12_instant_check`](./notebooks/12_instant_check.py) | Puts the active model online, so that the web page can ask it. |
 
 **`fraud_live_job`** starts by itself when a payment file arrives:
 
 | Step | What happens |
 |---|---|
 | [`05_bronze`](./notebooks/05_bronze.py) | Checks each file, rejects bad ones, and saves the raw payments with Auto Loader. |
-| [`06_silver`](./notebooks/06_silver.py) | Gives the columns their types. Bad payments and duplicates go to quarantine with a reason. |
-| [`07_score`](./notebooks/07_score.py) | Works out the velocity, applies the seven rules and asks the model. |
+| [`06_silver`](./notebooks/06_silver.py) | Reads the new payments as a stream and gives the columns their types. Bad payments and duplicates go to quarantine with a reason. |
+| [`07_score`](./notebooks/07_score.py) | Reads the good payments as a stream. Works out the velocity, applies the seven rules and asks the model. |
 | [`08_gold`](./notebooks/08_gold.py) | Turns the score into a decision, and builds the summaries and the view for the chat. |
 | [`09_reconciliation`](./notebooks/09_reconciliation.py) | Compares every step with the one before it. |
 
-Two notebooks are run by hand: [`10_recovery_tests`](./notebooks/10_recovery_tests.py) breaks things on purpose, and [`11_monitoring`](./notebooks/11_monitoring.py) shows how the platform is doing.
+The **instant check** is in the web page: [`web_app/instant_check.py`](./web_app/instant_check.py). It reads the rules from a table that `07_score` writes, so both decisions always use the same rules.
 
-**Built with:** PySpark, Spark SQL, Structured Streaming, Auto Loader, Delta Lake, Unity Catalog, MLflow, scikit-learn, Databricks Jobs, Databricks Asset Bundles, Genie and FastAPI.
+Three notebooks are run by hand: [`10_recovery_tests`](./notebooks/10_recovery_tests.py) breaks things on purpose, [`11_monitoring`](./notebooks/11_monitoring.py) shows how the platform is doing, and [`13_real_payments`](./notebooks/13_real_payments.py) tries the training method on real card payments.
+
+**Built with:** PySpark, Spark SQL, Structured Streaming, Auto Loader, Delta Lake, Unity Catalog, MLflow, Model Serving, scikit-learn, Databricks Jobs, Databricks Asset Bundles, Genie and FastAPI.
 
 ## How a payment is scored
 
@@ -71,7 +84,7 @@ Two notebooks are run by hand: [`10_recovery_tests`](./notebooks/10_recovery_tes
 | 30 to 60, or suspected fraud | `REVIEW` |
 | Below 30 | `ALLOW` |
 
-Each payment is scored once, and the score is never changed later. A new model is used for new payments only.
+Each payment gets one recorded score, and it is never changed later. A new model is used for new payments only.
 
 ### How good is it?
 
@@ -85,6 +98,21 @@ The model learned from the oldest 60% of the past payments. These are the result
 Without the model, the rules alone would block 1 fraud and send 524 (42%) for review. These figures leave out the two 10-minute rules, because the past payments do not have that information.
 
 **These results are better than you would see in real life.** The data is simulated, and its fraud follows clear patterns.
+
+### And on real payments?
+
+Banks hardly ever publish real payments. One well-known public file has [real card payments](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud), with customers and merchants hidden. The notebook [`13_real_payments`](./notebooks/13_real_payments.py) trains the same kind of model on it, with the same split by time. The newest 20% has 56,962 payments, and 75 of them are fraud:
+
+| Goal: catch at least | Fraud caught | False alarms | Alerts that were right |
+|---|---|---|---|
+| 95% | 72 of 75 | 12,295 | 1% |
+| 90% | 70 of 75 | 6,466 | 1% |
+| 80% | 63 of 75 | 90 | 41% |
+| 70% | 50 of 75 | 3 | 94% |
+
+The method works on real payments, but the numbers are clearly lower. Catching nearly all fraud would disturb thousands of normal customers, so a bank has to choose a goal in between. This test is about the training method only. The seven rules and the velocity cannot be tested on this file, because it does not show who paid.
+
+### A lesson from the first version
 
 An earlier version of this project calculated velocity from the dates of the past payments. Those payments are spread over nine months, so the result was always 1 and the model could not learn what a burst looks like. Using the velocity that is recorded with the past payments fixed this. On the same unseen payments, the share of alerts that were really fraud rose from 54% to 100%, at the same 97% of fraud caught.
 
@@ -106,12 +134,15 @@ Reconciliation then compares the files, bronze, silver, scores, gold, the summar
 
 | Test | Result |
 |---|---|
-| Eight payments sent from the web page | 5 allowed, 1 sent for review, 2 blocked. Scored after 1 min 37 s, and on the page after about 2 minutes |
+| Eight payments in two minutes, sent from the web page | 5 allowed, 1 sent for review, 2 blocked. Instant decision after 1.5 s, recorded decision on the page after 1 min 49 s |
+| One more normal payment by the same customer, 5 seconds later | Blocked at once, because the instant check remembers the burst |
+| Instant and recorded decisions compared | The same for all 22 payments in two rounds of tests |
 | Every code cell run twice in a row | No errors, and the same numbers |
 | The same payments sent in a second file | Counted once, and the copy is in quarantine |
 | A file without a column, with a wrong name, or with a name used before | Rejected, each with its reason |
 | The model switched off | The rules decided alone |
 | A step that stopped before it saved everything | The next run repaired it, and nothing was counted twice |
+| The whole silver table deleted | The next run built it again from bronze, and no score changed |
 | Eight bad customers and merchants in the reference files | All in quarantine, each with its reason |
 | One payment deleted from gold | Caught by 8 checks |
 | ₹10 moved between two payments, so the total stayed equal | Caught by the payment-by-payment checks |
@@ -123,9 +154,9 @@ Reconciliation then compares the files, bronze, silver, scores, gold, the summar
 
 ![Web page with ready-made tests and a form to make your own payment](./docs/images/web-page.png)
 
-The web page has five ready-made tests. This is the result of **Burst of payments**. The first payments are allowed. As the burst grows, the score rises and the last payments are blocked:
+The web page has five ready-made tests. This is the result of **Burst of payments**. The first payments are allowed. As the burst grows, the score rises and the last payments are blocked. The instant decision is there at once, and the recorded one follows:
 
-![Eight payments in two minutes: five allowed, one sent for review, two blocked](./docs/images/decision.png)
+![Eight payments in two minutes: five allowed, one sent for review, two blocked. Instant and recorded decisions are the same.](./docs/images/decision.png)
 
 ## Chat with the data
 
@@ -166,7 +197,7 @@ databricks bundle deploy --profile fraud --select jobs.fraud_setup_job,jobs.frau
 
 If the second command says "No volume is defined", wait about five minutes and run it again. Databricks needs time to notice a new volume.
 
-**4. Run the setup.** It takes about two minutes. Its last step sends the first payments, and the live job then starts by itself.
+**4. Run the setup.** The first time, it takes a few minutes longer than later runs, because Databricks prepares a small server for the online model. The setup also sends the first payments, and the live job then starts by itself.
 
 ```powershell
 databricks bundle run fraud_setup_job --profile fraud
@@ -187,14 +218,17 @@ cd web_app
 ..\.venv\Scripts\python -m uvicorn app:app --port 8000
 ```
 
+Wait until the page says **Instant check: ready**. Databricks switches the online model off when nobody uses it, and waking it up can take a minute.
+
 To send a test without the web page, run `..\.venv\Scripts\python databricks_connection.py burst`.
 
 ## Project structure
 
 ```text
-├── notebooks/        Guided tour (00), setup job (01 to 04), live job (05 to 09), tests and monitoring (10, 11)
+├── notebooks/        Guided tour (00), setup job (01 to 04 and 12), live job (05 to 09), tests and monitoring (10, 11),
+│                     real card payments (13)
 ├── data/             Customers, merchants, labelled past payments and the first payments (simulated, compressed CSV)
-├── web_app/          Web page to send test payments and see the decision
+├── web_app/          Web page to send test payments, with the instant check
 ├── genie/            Chat instructions, example queries and benchmarks
 ├── docs/             Data dictionary and images
 ├── databricks.yml    Both jobs, the trigger and the chat, deployed as code
@@ -203,9 +237,11 @@ To send a test without the web page, run `..\.venv\Scripts\python databricks_con
 
 ## Known limits
 
-- **Minutes, not milliseconds.** A real bank decides before the payment goes through. Here the decision comes a few minutes later, which suits checks after the payment. Faster answers need an always-on stream and a model endpoint, which cost more.
+- **Seconds, not milliseconds.** In the tests, the instant decision took 1.5 to 2.4 seconds, and most of that was the SQL query. Banks answer faster, with databases that are made for this and always on. The first answer after a break is slower, because Databricks switches off what nobody uses.
+- **The instant check does less.** It looks only at the amount before it decides. The live job does all the payment checks, and its decision is the one that counts.
+- **The payments are simulated.** The test on real payments covers the training method, and not the whole platform.
 - **The rules have little weight next to the model.** A payment from abroad adds only 5 points, and the rules count for 30% of the score. This is a choice, and it can be changed in one place in `07_score`.
 - **Late payments.** A payment counts the earlier payments that have arrived by then. If one arrives late, older scores are not changed.
-- **Silver and gold are rebuilt on each run.** This keeps the code simple at this size. With many millions of payments, they should process only new data.
+- **Gold is rebuilt on each run.** This keeps the code simple at this size. With many millions of payments, it should process only new data, as silver and the scores already do.
 - **Almost all payments are from one day**, 1 September 2026, so the data cannot show trends over time.
-- **Databricks Free Edition** has a daily compute quota, and a step sometimes has to wait for a free machine. In one test this took five minutes. A step that hangs for 10 minutes is stopped and tried again.
+- **Databricks Free Edition** has a daily compute quota and allows only a limited number of online models. A step sometimes has to wait for a free machine. In one test this took five minutes. A step that hangs for 10 minutes is stopped and tried again.

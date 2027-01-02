@@ -5,11 +5,13 @@
 # ///
 # MAGIC %md
 # MAGIC # How the fraud platform works, step by step
-# MAGIC A bank wants to stop stolen cards. Every payment must be checked within minutes, and every decision must be explained: **allow, review or block**.
+# MAGIC A bank wants to stop stolen cards. Every payment must be checked at once, and every decision must be explained: **allow, review or block**.
 # MAGIC
 # MAGIC Read from top to bottom and run each cell to see the real data at that step. Nothing here changes the data. All customers, shops and payments are made up.
 # MAGIC
-# MAGIC **The journey of a payment:** web page → file → bronze → silver → score → gold → reports and chat
+# MAGIC **Two decisions for every payment:**
+# MAGIC - **Instant decision**, after about 2 seconds: the web page runs one SQL query and asks the model.
+# MAGIC - **Recorded decision**, after about two minutes: web page → file → bronze → silver → score → gold → reports and chat. This one is checked fully and kept.
 # MAGIC
 # MAGIC To build the project yourself, follow `Fraud_Detection_Step_by_Step_Guide.pdf`.
 
@@ -26,10 +28,10 @@
 # MAGIC
 # MAGIC | Job | When | Notebooks |
 # MAGIC |---|---|---|
-# MAGIC | `fraud_setup_job` | Once, and again to train a new model | `01_setup`, `02_reference_data`, `03_train_model`, `04_first_payments` |
+# MAGIC | `fraud_setup_job` | Once, and again to train a new model | `01_setup`, `02_reference_data`, `03_train_model`, `04_first_payments`, `12_instant_check` |
 # MAGIC | `fraud_live_job` | By itself, when a payment file arrives | `05_bronze`, `06_silver`, `07_score`, `08_gold`, `09_reconciliation` |
 # MAGIC
-# MAGIC Two more notebooks are run by hand: `10_recovery_tests` and `11_monitoring`.
+# MAGIC Three more notebooks are run by hand: `10_recovery_tests`, `11_monitoring` and `13_real_payments`.
 # MAGIC
 # MAGIC The cell below lists every table and view we made.
 
@@ -116,7 +118,7 @@
 
 # MAGIC %md
 # MAGIC ## Step 5. Silver: good payments and bad payments
-# MAGIC Each payment is checked: does it have an ID, a real date, a positive amount, a known customer? Good payments go to `transactions`. Bad ones go to `transactions_quarantine` with a reason, so nothing disappears. The table below is empty until a bad payment arrives.
+# MAGIC Silver and score are streams too: they read only the payments that are new. Each payment is checked: does it have an ID, a real date, a positive amount, a known customer? Good payments go to `transactions`. Bad ones go to `transactions_quarantine` with a reason, so nothing disappears. The table below is empty until a bad payment arrives.
 
 # COMMAND ----------
 
@@ -181,7 +183,23 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 9. Ask questions
+# MAGIC ## Step 9. The instant check
+# MAGIC A shop cannot wait two minutes. So the web page also decides by itself, with the same seven rules, the same model and the same formula. The model is online at a **model serving endpoint** (`12_instant_check`).
+# MAGIC
+# MAGIC Every instant answer is saved. Here we compare it with the recorded decision. The table is empty until you send a payment from the web page.
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC SELECT i.checked_at, i.amount, i.answer_seconds, i.decision AS instant_decision, g.decision AS recorded_decision
+# MAGIC FROM control.instant_decisions i
+# MAGIC LEFT JOIN gold.fraud_transaction_decisions g ON g.transaction_id = i.transaction_id
+# MAGIC ORDER BY i.checked_at DESC, i.transaction_timestamp DESC LIMIT 10
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Step 10. Ask questions
 # MAGIC Open **Genie** in the left menu, then **Ask about payments and fraud**. Type a question in plain English, such as *How many payments were blocked today?* Genie writes the SQL, runs it on `gold.payments_chat` and explains the result.
 # MAGIC
 # MAGIC ## Try it yourself

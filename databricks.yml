@@ -61,6 +61,12 @@ resources:
             - task_key: train_model
           notebook_task:
             notebook_path: notebooks/04_first_payments.py
+        # Puts the new model online for the instant check of the web page
+        - task_key: instant_check
+          depends_on:
+            - task_key: train_model
+          notebook_task:
+            notebook_path: notebooks/12_instant_check.py
 
     # Starts by itself when a payment file arrives, at most once a minute
     fraud_live_job:

@@ -103,6 +103,29 @@
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## The instant check: how fast, and was it right?
+# MAGIC Compares the instant answers with the decisions of the live job. They should nearly always be the same. They can differ if an earlier payment of the same customer arrived late, or if the model endpoint was switched off.
+# MAGIC
+# MAGIC `recorded_decision` is empty for payments that the live job has not seen yet.
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC SELECT
+# MAGIC   i.decision AS instant_decision,
+# MAGIC   g.decision AS recorded_decision,
+# MAGIC   i.scored_by,
+# MAGIC   COUNT(*) AS payments,
+# MAGIC   ROUND(MEDIAN(i.answer_seconds), 1) AS usual_seconds,
+# MAGIC   ROUND(MAX(i.answer_seconds), 1) AS slowest_seconds
+# MAGIC FROM control.instant_decisions i
+# MAGIC LEFT JOIN gold.fraud_transaction_decisions g ON g.transaction_id = i.transaction_id
+# MAGIC GROUP BY ALL
+# MAGIC ORDER BY payments DESC
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Was the model always available?
 # MAGIC Payments scored by `rules only` mean that the model could not be used at that time.
 

@@ -98,6 +98,19 @@ for path in sorted(glob.glob("../data/reference/*.csv.gz")):
 # MAGIC   test_pr_auc DOUBLE,
 # MAGIC   trained_at TIMESTAMP
 # MAGIC ) COMMENT 'One row per trained model version';
+# MAGIC
+# MAGIC CREATE TABLE IF NOT EXISTS control.instant_decisions (
+# MAGIC   transaction_id STRING,
+# MAGIC   customer_id STRING,
+# MAGIC   transaction_timestamp TIMESTAMP,
+# MAGIC   amount DOUBLE,
+# MAGIC   transaction_status STRING,
+# MAGIC   decision STRING,
+# MAGIC   fraud_score DOUBLE,
+# MAGIC   scored_by STRING,
+# MAGIC   answer_seconds DOUBLE COMMENT 'How long the instant check took',
+# MAGIC   checked_at TIMESTAMP
+# MAGIC ) COMMENT 'Answers that the web page gave within seconds';
 
 # COMMAND ----------
 

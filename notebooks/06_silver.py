@@ -4,13 +4,17 @@
 # environment_version = "5"
 # ///
 # MAGIC %md
-# MAGIC # 6. Silver: clean the payments
+# MAGIC # 6. Silver: clean the payments as a stream
 # MAGIC - `silver.transactions`: good payments, with the correct type for each column
 # MAGIC - `silver.transactions_quarantine`: bad payments, kept with the reason, so that nothing disappears
 # MAGIC
-# MAGIC **Safe to run again:** both tables are rebuilt from bronze, so the result is the same every time.
+# MAGIC This notebook reads `bronze.transactions` as a **stream**. Databricks remembers how far it has read, so each run cleans only the payments that are new.
+# MAGIC
+# MAGIC **Safe to run again:** if there is nothing new, nothing changes. If a run stops halfway, the next one continues from the same place.
 
 # COMMAND ----------
+
+import os
 
 from pyspark.sql import Window
 from pyspark.sql.functions import col, expr, lit, row_number, trim, upper, when
@@ -18,21 +22,58 @@ from pyspark.sql.functions import col, expr, lit, row_number, trim, upper, when
 catalog = "fraud_detection"
 spark.sql(f"USE CATALOG {catalog}")
 
+good_table = f"{catalog}.silver.transactions"
+bad_table = f"{catalog}.silver.transactions_quarantine"
 
-def save(df, table):
-    """Create the table, or replace it if it is already there."""
-    df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(table)
-    print("Saved", table, "-", spark.read.table(table).count(), "rows")
+# The stream keeps its notes in this folder. A new bronze table gets a new folder.
+bronze_id = spark.sql("DESCRIBE DETAIL bronze.transactions").first().id
+checkpoint_folder = f"/Volumes/{catalog}/bronze/checkpoints/silver_{bronze_id}"
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 1: tidy the text
-# MAGIC Remove extra spaces, and turn an empty text into NULL (no value).
+# MAGIC ## Step 1: create the two tables
+# MAGIC The **checkpoint** is the folder where the stream notes how far it has read. If there are no notes yet, or if one of the two tables is missing, we start from zero: everything is cleared and read again from bronze.
 
 # COMMAND ----------
 
-tidy = spark.read.table("bronze.transactions")
+has_notes = os.path.exists(checkpoint_folder)
+has_tables = spark.catalog.tableExists(good_table) and spark.catalog.tableExists(bad_table)
+
+if not (has_notes and has_tables):
+    spark.sql(f"DROP TABLE IF EXISTS {good_table}")
+    spark.sql(f"DROP TABLE IF EXISTS {bad_table}")
+    dbutils.fs.rm(checkpoint_folder, recurse=True)
+
+spark.sql(f"""
+    CREATE TABLE IF NOT EXISTS {good_table} (
+        transaction_id STRING, customer_id STRING, merchant_id STRING,
+        transaction_timestamp TIMESTAMP, amount DECIMAL(12, 2), currency_code STRING,
+        payment_method STRING, merchant_category STRING, transaction_status STRING,
+        device_id STRING, ip_address STRING, latitude DOUBLE, longitude DOUBLE, country_code STRING,
+        payment_source STRING, source_file STRING, loaded_at TIMESTAMP
+    )
+""")
+
+spark.sql(f"""
+    CREATE TABLE IF NOT EXISTS {bad_table} (
+        error_code STRING, transaction_id STRING, customer_id STRING, merchant_id STRING,
+        timestamp_text STRING, amount_text STRING, currency_code STRING, transaction_status STRING,
+        payment_source STRING, source_file STRING, loaded_at TIMESTAMP
+    )
+""")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Step 2: read the new payments and tidy the text
+# MAGIC `readStream` gives us only the payments we have not read before. Then we remove extra spaces, and turn an empty text into NULL (no value).
+# MAGIC
+# MAGIC `skipChangeCommits` means: if somebody deletes old rows from bronze, the stream goes on and does not stop with an error.
+
+# COMMAND ----------
+
+tidy = spark.readStream.option("skipChangeCommits", "true").table("bronze.transactions")
 
 id_columns = ["transaction_id", "customer_id", "merchant_id", "device_id", "ip_address"]
 code_columns = ["currency_code", "payment_method", "merchant_category", "transaction_status", "country_code"]
@@ -46,7 +87,7 @@ for column in code_columns:
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 2: give the columns their types
+# MAGIC ## Step 3: give the columns their types
 # MAGIC `try_cast` gives NULL when a value does not fit, instead of stopping with an error. We keep the original text too, for the quarantine table.
 
 # COMMAND ----------
@@ -64,7 +105,7 @@ typed = (
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 3: check each payment
+# MAGIC ## Step 4: check each payment
 # MAGIC The first problem found becomes the `error_code`. A good payment has none.
 
 # COMMAND ----------
@@ -83,8 +124,8 @@ checked = checked.withColumn(
     .when(col("transaction_timestamp").isNull(), "INVALID_TRANSACTION_TIMESTAMP")
     .when(col("amount").isNull(), "INVALID_AMOUNT")
     .when(col("amount") <= 0, "NON_POSITIVE_AMOUNT")
-    .when(expr("transaction_status IS NULL OR transaction_status NOT IN ('SUCCESS', 'FAILED', 'DECLINED', 'PENDING')"),
-          "INVALID_TRANSACTION_STATUS")
+    .when(col("transaction_status").isNull(), "INVALID_TRANSACTION_STATUS")
+    .when(~col("transaction_status").isin("SUCCESS", "FAILED", "DECLINED", "PENDING"), "INVALID_TRANSACTION_STATUS")
     .when(expr("currency_code IS NULL OR currency_code != 'INR'"), "UNSUPPORTED_CURRENCY")
     .when(col("customer_found").isNull(), "UNKNOWN_CUSTOMER")
     .when(col("merchant_found").isNull(), "UNKNOWN_MERCHANT")
@@ -93,8 +134,10 @@ checked = checked.withColumn(
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 4: find duplicates
-# MAGIC If the same payment was sent twice, we number the copies. The first copy is the good one, and the others go to quarantine.
+# MAGIC ## Step 5: how to save a group of payments
+# MAGIC A stream works in small groups, called **batches**. For each batch Databricks calls this function. It saves the good payments in silver and the rest in quarantine.
+# MAGIC
+# MAGIC A payment is a **duplicate** if the same ID is in the batch twice, or if it came before in another file. The first copy is the good one.
 
 # COMMAND ----------
 
@@ -102,40 +145,60 @@ first_copy_first = Window.partitionBy("transaction_id").orderBy(
     "loaded_at", "source_file", "transaction_timestamp", "amount", "merchant_id"
 )
 
-good = checked.filter("error_code IS NULL")
-good = good.withColumn("copy_number", row_number().over(first_copy_first))
 
-duplicates = good.filter("copy_number > 1").withColumn("error_code", lit("DUPLICATE_TRANSACTION"))
-good = good.filter("copy_number = 1")
+def save_payments(batch, batch_number):
+    spark = batch.sparkSession
+
+    # Find the duplicates
+    saved_before = spark.read.table(good_table).select("transaction_id", col("source_file").alias("first_file"))
+    good = (
+        batch.filter("error_code IS NULL")
+        .withColumn("copy_number", row_number().over(first_copy_first))
+        .join(saved_before, "transaction_id", "left")
+        .withColumn("is_old", expr("coalesce(first_file != source_file, false)"))
+        .withColumn("is_duplicate", expr("copy_number > 1 OR is_old"))
+    )
+    duplicates = good.filter("is_duplicate").withColumn("error_code", lit("DUPLICATE_TRANSACTION"))
+
+    # Good payments: MERGE adds a payment only if it is not there yet
+    good.filter("NOT is_duplicate").createOrReplaceTempView("good_payments")
+    columns = ", ".join(spark.read.table(good_table).columns)
+    spark.sql(f"""
+        MERGE INTO {good_table} AS saved
+        USING (SELECT {columns} FROM good_payments) AS new
+        ON saved.transaction_id = new.transaction_id
+        WHEN NOT MATCHED THEN INSERT *
+    """)
+
+    # Bad payments: the two txn options stop the same batch from being saved twice
+    bad = batch.filter("error_code IS NOT NULL").unionByName(duplicates, allowMissingColumns=True)
+    (
+        bad.select(spark.read.table(bad_table).columns)
+        .write.mode("append")
+        .option("txnAppId", "silver_quarantine")
+        .option("txnVersion", batch_number)
+        .saveAsTable(bad_table)
+    )
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 5: save both tables
+# MAGIC ## Step 6: start the stream
+# MAGIC `availableNow` means: clean everything that is waiting, then stop.
 
 # COMMAND ----------
 
-save(
-    good.select(
-        "transaction_id", "customer_id", "merchant_id", "transaction_timestamp", "amount",
-        "currency_code", "payment_method", "merchant_category", "transaction_status",
-        "device_id", "ip_address", "latitude", "longitude", "country_code",
-        "payment_source", "source_file", "loaded_at",
-    ),
-    "silver.transactions",
+stream = (
+    checked.writeStream
+    .foreachBatch(save_payments)
+    .option("checkpointLocation", checkpoint_folder)
+    .trigger(availableNow=True)
+    .start()
 )
+stream.awaitTermination()
 
-# COMMAND ----------
-
-bad = checked.filter("error_code IS NOT NULL").unionByName(duplicates.drop("copy_number"))
-
-save(
-    bad.select(
-        "error_code", "transaction_id", "customer_id", "merchant_id", "timestamp_text", "amount_text",
-        "currency_code", "transaction_status", "payment_source", "source_file", "loaded_at",
-    ),
-    "silver.transactions_quarantine",
-)
+print("Good payments:", spark.read.table(good_table).count())
+print("In quarantine:", spark.read.table(bad_table).count())
 
 # COMMAND ----------
 

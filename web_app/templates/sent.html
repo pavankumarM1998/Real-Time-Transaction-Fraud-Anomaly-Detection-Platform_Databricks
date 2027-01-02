@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Waiting for the decision{% endblock %}
+{% block title %}{{ "Instant decision" if instant else "Waiting for the decision" }}{% endblock %}
 {% block style %}
 <style>
   .scroll { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; margin: 20px 0; }
@@ -14,27 +14,42 @@
   @media (max-width: 640px) {
     .extra { display: none; }
     th, td { padding: 10px 8px; font-size: 14px; }
-    .time { white-space: normal; }
+    .time { display: none; }
   }
 </style>
 {% endblock %}
+{% macro chip(answer) %}<span class="chip {{ answer.decision if answer else 'WAITING' }}">{{ answer.decision.capitalize() if answer else "Waiting" }}</span>{% endmacro %}
+{% macro why(answer) -%}
+  {% if answer.decision == "QUARANTINE" %}Set aside: {{ answer.reasons.lower().replace("_", " ") }}
+  {%- elif answer.reasons %}{{ answer.reasons }}
+  {%- elif answer.decision == "ALLOW" %}Nothing unusual
+  {%- else %}The model sees a fraud pattern{% endif %}
+{%- endmacro %}
 {% block content %}
-<h1 id="heading">Sent. Waiting for the decision</h1>
-<p class="soft" id="progress" role="status">Databricks usually needs two to four minutes. This page checks every 15 seconds.</p>
+{% if instant %}
+<h1>Decision in {{ seconds if seconds >= 0.1 else "less than 0.1" }} seconds</h1>
+<p class="soft">This is the instant decision.{% if instant.values() | selectattr("scored_by", "equalto", "rules only") | list %} The model did not answer in time, so the rules decided alone.{% endif %} The live job now checks {{ "the payment" if payments | length == 1 else "the payments" }} fully and records the final decision.</p>
+{% else %}
+<h1>Sent. Waiting for the decision</h1>
+<p class="soft">The instant check did not answer, so this page waits for the live job.</p>
+{% endif %}
+<p class="soft" id="progress" role="status">Recorded decision: usually after about two minutes. This page checks every 15 seconds.</p>
 
 <div class="scroll" tabindex="0" role="region" aria-label="Payments and decisions">
   <table>
-    <thead><tr><th class="time">Time (UTC)</th><th class="amount">Amount</th><th class="extra">Status</th><th class="extra">Country</th><th>Decision</th><th class="amount extra">Score</th><th>Why</th></tr></thead>
+    <thead><tr><th class="time">Time (UTC)</th><th class="amount">Amount</th><th class="extra">Status</th><th class="extra">Country</th><th>Instant</th><th>Recorded</th><th class="amount extra">Score</th><th>Why</th></tr></thead>
     <tbody>
       {% for p in payments %}
       <tr data-id="{{ p.transaction_id }}">
-        <td>{{ p.transaction_timestamp[11:] }}</td>
+        <td class="time">{{ p.transaction_timestamp[11:] }}</td>
         <td class="amount">₹{{ "{:,.2f}".format(p.amount | float) }}</td>
         <td class="extra">{{ p.transaction_status.capitalize() }}</td>
         <td class="extra">{{ p.country_code }}</td>
-        <td class="decision"><span class="chip WAITING">Waiting</span></td>
-        <td class="amount score extra"></td>
-        <td class="why soft"></td>
+        {% set answer = instant.get(p.transaction_id) %}
+        <td>{% if answer %}{{ chip(answer) }}{% else %}<span class="soft">None</span>{% endif %}</td>
+        <td class="recorded">{{ chip(none) }}</td>
+        <td class="amount score extra">{{ "%.1f" | format(answer.score) if answer and answer.score is not none else "" }}</td>
+        <td class="why soft">{{ why(answer) if answer else "" }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -65,26 +80,25 @@
       for (const row of rows) {
         const answer = decisions[row.dataset.id];
         if (!answer) continue;
-        const chip = row.querySelector(".chip");
+        const chip = row.querySelector(".recorded .chip");
         chip.className = "chip " + answer.decision;
         chip.textContent = answer.decision.charAt(0) + answer.decision.slice(1).toLowerCase();
         row.querySelector(".score").textContent = answer.score ?? "";
         row.querySelector(".why").textContent = explain(answer);
       }
       if (rows.every((row) => decisions[row.dataset.id])) {
-        document.getElementById("heading").textContent = document.title = "Decision received";
         // If the first check already has the answer, this page was opened again later
         progress.textContent = checks > 1
-          ? `This took about ${Math.floor(seconds / 60)} min ${seconds % 60} s.`
-          : "All payments have a decision.";
+          ? `Recorded decision: received after about ${Math.floor(seconds / 60)} min ${seconds % 60} s.`
+          : "Recorded decision: received.";
         return;
       }
-      progress.textContent = `Waiting for ${Math.floor(seconds / 60)} min ${seconds % 60} s. Databricks usually needs two to four minutes.`;
+      progress.textContent = `Recorded decision: waiting for ${Math.floor(seconds / 60)} min ${seconds % 60} s. It usually takes about two minutes.`;
     } catch {
       progress.textContent = "Databricks did not answer. Trying again in 15 seconds.";
     }
     if (seconds > 900) {
-      progress.textContent = "No decision after 15 minutes. Open fraud_live_job in Databricks to see what happened.";
+      progress.textContent = "No recorded decision after 15 minutes. Open fraud_live_job in Databricks to see what happened.";
       return;
     }
     setTimeout(check, 15000);
