@@ -1,181 +1,207 @@
-# Real-Time Transaction Fraud & Anomaly Detection Platform
+# Real-Time Transaction Fraud & Anomaly Detection on Databricks
 
-A personal Databricks project: a Lakehouse platform for real-time transaction processing, anomaly detection, rolling velocity feature calculation, and low-latency machine learning inference powered by **Databricks**, **Apache Spark Structured Streaming**, **Delta Lake**, **Unity Catalog**, and **MLflow**.
+An end-to-end project that checks card and UPI payments for fraud. A payment arrives as a file, and a few minutes later it has a fraud score, a reason and a decision: **allow, review or block**. Nobody has to run anything by hand.
 
----
+It combines rules that a person can read with a machine learning model. If the model is not available, the rules decide alone, so no payment is left without an answer.
 
-## 🏗️ Architecture & Component Overview
+This is a personal portfolio project. All customers, merchants and payments are simulated.
 
-The platform implements a unified streaming and batch Medallion Lakehouse architecture designed for streaming anomaly detection, dynamic threshold routing, and full auditability.
+**[Step-by-step build guide (PDF)](./Fraud_Detection_Step_by_Step_Guide.pdf)** · **[Guided tour notebook](./notebooks/00_how_it_works.py)** · **[Data dictionary](./docs/data_dictionary.md)**
 
+## Highlights
+
+- **Starts by itself.** A Databricks job runs when a payment file arrives, and Auto Loader reads the new payments as a stream.
+- **Sees bursts.** Every payment is compared with what the same customer did in the last 5, 10 and 30 minutes.
+- **Explains itself.** Each decision keeps its score and the rules that matched.
+- **Keeps working without the model.** The seven rules take over, and this is tested.
+- **Reconciled on every run.** 22 checks prove that no payment was lost, counted twice or changed. If one fails, the job fails.
+- **Safe to run again.** Any notebook cell can be repeated without an error or double counting.
+- **Questions in plain English.** A Genie chat answers from a view with no personal details, and is tested with 20 benchmark questions.
+
+## Architecture
+
+![Payments flow from a web page through bronze, silver, scoring and gold in Databricks to a chat and back to the web page](./docs/images/architecture.png)
+
+There are two jobs, both defined in [`databricks.yml`](./databricks.yml).
+
+**`fraud_setup_job`** runs once, and again when you want to train a new model:
+
+| Step | What happens |
+|---|---|
+| [`01_setup`](./notebooks/01_setup.py) | Creates the schemas, folders and log tables. |
+| [`02_reference_data`](./notebooks/02_reference_data.py) | Loads 50,000 customers, 5,000 merchants and 250,000 past payments marked as fraud or not. |
+| [`03_train_model`](./notebooks/03_train_model.py) | Trains the model, tests it on unseen payments and saves it with MLflow. Only a model that is good enough becomes active. |
+| [`04_first_payments`](./notebooks/04_first_payments.py) | Sends the first 252,000 payments. |
+
+**`fraud_live_job`** starts by itself when a payment file arrives:
+
+| Step | What happens |
+|---|---|
+| [`05_bronze`](./notebooks/05_bronze.py) | Checks each file, rejects bad ones, and saves the raw payments with Auto Loader. |
+| [`06_silver`](./notebooks/06_silver.py) | Gives the columns their types. Bad payments and duplicates go to quarantine with a reason. |
+| [`07_score`](./notebooks/07_score.py) | Works out the velocity, applies the seven rules and asks the model. |
+| [`08_gold`](./notebooks/08_gold.py) | Turns the score into a decision, and builds the summaries and the view for the chat. |
+| [`09_reconciliation`](./notebooks/09_reconciliation.py) | Compares every step with the one before it. |
+
+Two notebooks are run by hand: [`10_recovery_tests`](./notebooks/10_recovery_tests.py) breaks things on purpose, and [`11_monitoring`](./notebooks/11_monitoring.py) shows how the platform is doing.
+
+**Built with:** PySpark, Spark SQL, Structured Streaming, Auto Loader, Delta Lake, Unity Catalog, MLflow, scikit-learn, Databricks Jobs, Databricks Asset Bundles, Genie and FastAPI.
+
+## How a payment is scored
+
+**1. Seven rules** add points, up to 100:
+
+| Rule | Points |
+|---|---|
+| Payment of ₹50,000 or more | 20 |
+| 5 times the customer's usual amount or more | 25 |
+| 5 payments or more in 5 minutes | 20 |
+| ₹100,000 or more in 10 minutes | 15 |
+| 3 failed or declined payments or more in 10 minutes | 10 |
+| High-risk merchant | 10 |
+| Payment from outside the customer's home country | 5 |
+
+**2. The model** (logistic regression) gives a fraud probability from six numbers: the amount, how many times the usual amount it is, the customer's other payments in the last 5 and 30 minutes, and the merchant's fraud and chargeback rates.
+
+**3. The final score** is 70% model and 30% rules:
+
+| Score | Decision |
+|---|---|
+| 60 or more | `BLOCK` |
+| 30 to 60, or suspected fraud | `REVIEW` |
+| Below 30 | `ALLOW` |
+
+Each payment is scored once, and the score is never changed later. A new model is used for new payments only.
+
+### How good is it?
+
+The model learned from the oldest 60% of the past payments. These are the results on the newest 20%, which it had never seen (48,754 normal payments and 1,246 frauds):
+
+| | Blocked | Sent for review | Allowed |
+|---|---|---|---|
+| Real fraud | 1,240 (99.5%) | 3 | 3 |
+| Normal payments | 32 (0.07%) | 73 | 48,649 |
+
+Without the model, the rules alone would block 1 fraud and send 524 (42%) for review. These figures leave out the two 10-minute rules, because the past payments do not have that information.
+
+**These results are better than you would see in real life.** The data is simulated, and its fraud follows clear patterns.
+
+An earlier version of this project calculated velocity from the dates of the past payments. Those payments are spread over nine months, so the result was always 1 and the model could not learn what a burst looks like. Using the velocity that is recorded with the past payments fixed this. On the same unseen payments, the share of alerts that were really fraud rose from 54% to 100%, at the same 97% of fraud caught.
+
+## Data quality
+
+| Problem | What happens |
+|---|---|
+| A file with a wrong name, wrong columns or no payments | The file is rejected, and the reason is logged. |
+| A file name that was already received | The file is rejected. |
+| A payment without an ID, with an invalid date or amount, in another currency, or with an unknown customer or merchant | It goes to quarantine with a reason. The other payments in the file continue. |
+| The same payment sent twice | It counts once. The second copy goes to quarantine. |
+| The model cannot be loaded | The rules decide alone, and the payment is marked `rules only`. |
+
+Reconciliation then compares the files, bronze, silver, scores, gold, the summaries and the chat view. It compares totals, and also payment by payment, because equal totals can hide two opposite mistakes.
+
+### Test results
+
+| Test | Result |
+|---|---|
+| Eight payments sent from the web page | 5 allowed, 1 sent for review, 2 blocked. Scored after 1 min 37 s, and on the page after about 2 minutes |
+| Every code cell run twice in a row | No errors, and the same numbers |
+| The same payments sent in a second file | Counted once, and the copy is in quarantine |
+| A file without a column, with a wrong name, or with a name used before | Rejected, each with its reason |
+| The model switched off | The rules decided alone |
+| One payment deleted from gold | Caught by 8 checks |
+| ₹10 moved between two payments, so the total stayed equal | Caught by the payment-by-payment checks |
+| One `BLOCK` changed to `ALLOW` | Caught |
+| One score changed | Caught |
+| One payment deleted from bronze | Caught by 3 checks |
+
+## Try it: send a payment
+
+![Web page with ready-made tests and a form to make your own payment](./docs/images/web-page.png)
+
+The web page has five ready-made tests. This is the result of **Burst of payments**. The first payments are allowed. As the burst grows, the score rises and the last payments are blocked:
+
+![Eight payments in two minutes: five allowed, one sent for review, two blocked](./docs/images/decision.png)
+
+## Chat with the data
+
+The chat is a [Genie space](./genie/ask_about_fraud.geniespace.json) inside Databricks. It writes SQL for each question, runs it on `gold.payments_chat`, and shows the SQL it used. Try:
+
+- How many payments were blocked today?
+- Why were payments blocked?
+- Show blocked payments by type of shop as a chart
+
+The latest benchmark run marked 20 of 20 answers correct. Genie can write its SQL differently each time, so check the SQL before you rely on an answer.
+
+## Run it yourself
+
+To learn by building it click by click, follow the [PDF guide](./Fraud_Detection_Step_by_Step_Guide.pdf). To deploy the finished project, use the steps below.
+
+You need a Databricks workspace with Unity Catalog (Free Edition works), Python 3.11 or later, and the [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install). The commands are for PowerShell on Windows.
+
+**1. Get the code and sign in.** The last command opens your browser.
+
+```powershell
+git clone https://github.com/pavankumarM1998/Real-Time-Transaction-Fraud-Anomaly-Detection-Platform_Databricks.git
+cd Real-Time-Transaction-Fraud-Anomaly-Detection-Platform_Databricks
+databricks auth login --host https://<your-workspace>.cloud.databricks.com --profile fraud
 ```
-Real-Time-Transaction-Fraud-Anomaly-Detection-Platform/
-│
-├── notebooks/                              # End-to-end Databricks Notebooks (Staging -> Gold)
-│   ├── 00_project_setup.sql                # Unity Catalog, schemas, volume, and control DDL
-│   ├── 01_staging_validation.py            # File ingestion schema validation & quarantine routing
-│   ├── 02_reference_ingestion.py           # Bronze batch ingestion (customers, merchants, fraud labels)
-│   ├── 03_bronze_transaction_stream.py     # Auto Loader streaming ingestion for transactions
-│   ├── 04_silver_transaction_stream.py     # Silver micro-batch streaming, typing & quarantine rejects
-│   ├── 05_fraud_processing.py             # Streaming fraud rules & 30-minute watermarking
-│   ├── 06_reference_silver.py              # Silver reference entity cleansing & deduplication
-│   ├── 07_transaction_enrichment.py        # Silver transaction enrichment with customer & merchant risk
-│   ├── 08_fraud_feature_assembly.py        # Customer rolling velocity windows (5m & 10m) & feature store
-│   ├── 09_ml_training.py                   # MLflow model training baseline (PR-AUC evaluation)
-│   ├── 09_ml_training_v2.py                # Enhanced MLflow training, threshold tuning & Unity Catalog registry
-│   ├── 10_streaming_inference.py           # Real-time streaming model scoring via active model registry
-│   ├── 11_gold_fraud.py                    # Gold decision layer (BLOCK / REVIEW / ALLOW) & aggregations
-│   ├── 12_reconciliation_archive.py       # Cross-layer mathematical reconciliation & file archiving
-│   ├── 13_failure_recovery_tests.py        # Fault tolerance replay tests & pipeline idempotency checks
-│   ├── 14_monitoring.py                    # Operational telemetry dashboard & stuck file auditing
-│   └── queries/                            # Maintenance and inspection queries
-│       ├── optimize_tables.sql             # Delta Lake table compaction & OPTIMIZE commands
-│       └── verify_file_processing.sql      # Ingestion status and reconciliation verification
-│
-├── resources/                              # Databricks Asset Bundle (DAB) Workflow / Job YAMLs
-│   ├── fraud_transaction_pipeline.job.yml  # Official performance-optimized transaction pipeline (9 tasks)
-│   ├── fraud_setup.job.yml                 # Environment & Unity Catalog initialization workflow
-│   ├── fraud_staging_reference.job.yml     # Reference data ingestion & staging validation workflow
-│   ├── fraud_streaming_bronze_silver.job.yml # Real-time streaming Bronze & Silver workflow
-│   ├── fraud_feature_enrichment.job.yml    # Feature enrichment & velocity windows workflow
-│   ├── fraud_ml_inference_gold.job.yml     # Model training, real-time inference & Gold build workflow
-│   ├── fraud_reconciliation_archive.job.yml # Cross-layer reconciliation & monitoring workflow
-│   └── fraud_master_pipeline.job.yml       # End-to-end master orchestration pipeline
-│
-├── scripts/                                # Provisioning & environment setup scripts
-│   ├── databricks_create_resources.sql     # Standalone SQL DDL for Catalogs, Schemas & Control tables
-│   └── setup_folder_resources.py           # Unity Catalog Volume folder structure initializer
-│
-├── sample_data/                            # Sample schema-valid test datasets
-│   ├── customers_20261002.csv              # Customer demographics & historical spend benchmarks
-│   ├── merchants_20261002.csv              # Merchant categories, chargeback rates & fraud history
-│   ├── fraud_labels_20261002.csv           # Model training dataset with fraud labels
-│   ├── transactions_20261002_140100_001.csv # Real-time transaction streaming test batch
-│   └── README.md                           # Sample data usage and upload instructions
-│
-├── docs/                                   # Architectural specifications & data dictionaries
-│   ├── architecture.md                     # Detailed platform flow, watermarking & MLflow lifecycle
-│   └── data_dictionary.md                  # Comprehensive schema documentation for all tables
-│
-├── .github/
-│   └── workflows/
-│       └── databricks_bundle_ci.yml        # CI/CD pipeline for bundle validation and syntax checks
-│
-├── databricks.yml                          # Databricks Asset Bundle (DAB) configuration manifest
-├── .gitignore                              # Production gitignore for Databricks, Python & Delta Lake
-└── README.md                               # Platform documentation
-```
 
----
+**2. Create the catalog** in the Databricks SQL editor.
 
-## 🌟 Key Features & Capabilities
-
-### 1. Medallion Lakehouse Processing
-* **Staging Area**: Secure landing zones in **Unity Catalog Volumes** (`/Volumes/fraud_dev/staging/source_files/`) for raw incoming batch feeds, CSV streams, and streaming checkpoints.
-* **Bronze Layer**: Append-only raw ingestion via **Databricks Auto Loader** (`cloudFiles`) with automated schema evolution, rescue columns, and zero duplicate ingestion.
-* **Silver Layer**: Cleansed, typed, and deduplicated domain entities. Bad records failing constraints are quarantined in `fraud_dev.quarantine.transaction_rejects`.
-* **Gold Layer**: Curated business decisions in `fraud_dev.gold.fraud_transaction_decisions` categorized into **BLOCK**, **REVIEW**, and **ALLOW** tiers, alongside merchant and customer risk summaries.
-
-### 2. Real-Time Streaming & Watermarking
-* **Structured Streaming**: Micro-batch processing from Bronze to Silver with stateful streaming deduplication.
-* **Watermarking**: 30-minute late-data watermark (`.withWatermark("transaction_timestamp", "30 minutes")`) to ensure deterministic deduplication while preventing unbounded state memory expansion.
-* **Deterministic Rules**: Low-latency deterministic rule engines evaluate instant high-value thresholds (`amount >= 50,000`) before ML inference.
-
-### 3. Velocity Windows & Feature Store
-* **Sliding Customer Velocity**: Calculates real-time windowed features per customer:
-  * **5-Minute Window**: Instant transaction count (`txn_count_5m`) and cumulative amount (`txn_total_amount_5m`).
-  * **10-Minute Window**: Extended burst velocity (`txn_count_10m`) and cumulative amount (`txn_total_amount_10m`).
-* **Behavioral Ratios**: Dynamically evaluates `amount_vs_customer_avg` comparing current transaction amounts to historical baseline averages.
-
-### 4. MLflow Model Governance & Dynamic Inference
-* **Experiment Tracking & Registry**: Models trained on historical fraud patterns are tracked with MLflow, optimized for Precision-Recall AUC (PR-AUC), and registered in Unity Catalog (`fraud_dev.ml.fraud_detection_model`).
-* **Dynamic Active Model Resolution**: Scoring jobs dynamically query `fraud_dev.control.model_status` to fetch the current active model version and optimal decision threshold—enabling **zero-downtime model deployments**.
-* **Model Version Lifecycle**: Safe, atomic version activation: newly approved models are activated while older versions are cleanly transitioned to `INACTIVE`.
-
-### 5. Enterprise Control, Reconciliation & Fault Recovery
-* **Cross-Layer Balance Reconciliation**: Verifies that every transaction is accounted for:
-  $$\text{Bronze Count} = \text{Silver Count} + \text{Quarantine Count}$$
-* **Automated Archiving**: Processed raw CSV files are atomically moved from `incoming/` to `archive/` after successful reconciliation.
-* **Idempotent Replay Testing**: Validates pipeline recovery resilience across simulated node failures and network interruptions.
-
----
-
-## 🚀 Quick Start Guide
-
-### Step 1: Provision Unity Catalog Resources
-Run the environment creation script in the Databricks SQL Editor or execute as a notebook:
 ```sql
--- Run in Databricks SQL Editor
-run scripts/databricks_create_resources.sql;
+CREATE CATALOG IF NOT EXISTS fraud_detection;
 ```
 
-### Step 2: Initialize Volume Landing Subdirectories
-Execute the directory setup script to create all volume landing zones and checkpoint paths:
-```python
-# Run in a Databricks Python Notebook
-%run ./scripts/setup_folder_resources.py
+**3. Deploy the folder for payment files, then the two jobs.**
+
+```powershell
+databricks bundle deploy --profile fraud --select schemas.bronze,volumes.incoming
+databricks bundle deploy --profile fraud --select jobs.fraud_setup_job,jobs.fraud_live_job
 ```
 
-### Step 3: Upload Sample Data
-Upload the provided test CSV files to their respective volume directories using the Databricks CLI:
-```bash
-databricks fs cp sample_data/customers_20261002.csv \
-  dbfs:/Volumes/fraud_dev/staging/source_files/customers/incoming/customers_20261002.csv
+If the second command says "No volume is defined", wait about five minutes and run it again. Databricks needs time to notice a new volume.
 
-databricks fs cp sample_data/merchants_20261002.csv \
-  dbfs:/Volumes/fraud_dev/staging/source_files/merchants/incoming/merchants_20261002.csv
+**4. Run the setup.** It takes about two minutes. Its last step sends the first payments, and the live job then starts by itself.
 
-databricks fs cp sample_data/fraud_labels_20261002.csv \
-  dbfs:/Volumes/fraud_dev/staging/source_files/fraud_labels/incoming/fraud_labels_20261002.csv
-
-databricks fs cp sample_data/transactions_20261002_140100_001.csv \
-  dbfs:/Volumes/fraud_dev/staging/source_files/transactions/incoming/transactions_20261002_140100_001.csv
+```powershell
+databricks bundle run fraud_setup_job --profile fraud
 ```
 
-### Step 4: Deploy & Run with Databricks Asset Bundles (DAB)
-Deploy the platform workflows to your Databricks workspace using DAB:
-```bash
-# Validate bundle configuration
-databricks bundle validate -t dev
+**5. Add the chat.** Wait until `fraud_live_job` has finished once, because the chat needs a view that it creates. After a later change to the project, only this command is needed.
 
-# Deploy workflows
-databricks bundle deploy -t dev
-
-# Trigger the Official Real-Time Fraud Transaction Pipeline
-databricks bundle run fraud_transaction_pipeline -t dev
-
-# Or trigger the complete Master Pipeline (including initial reference ingestion)
-databricks bundle run fraud_master_pipeline_job -t dev
+```powershell
+databricks bundle deploy --profile fraud
 ```
 
----
+**6. Start the web page**, then open `http://localhost:8000`.
 
-## 📊 Pipeline Execution Sequence
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r web_app\requirements.txt
+cd web_app
+..\.venv\Scripts\python -m uvicorn app:app --port 8000
+```
 
-For manual execution or sequential testing across notebooks:
+To send a test without the web page, run `..\.venv\Scripts\python databricks_connection.py burst`.
 
-| Step | Notebook | Description | Output Table / Target |
-|:---:|:---|:---|:---|
-| **00** | `00_project_setup.sql` | Catalog, schema, volume & control table creation | `fraud_dev.*` |
-| **01** | `01_staging_validation.py` | Schema, mandatory columns & filename pattern checks | `fraud_dev.control.file_processing_status` |
-| **02** | `02_reference_ingestion.py` | Ingestion of reference data (`customers`, `merchants`, `labels`) | `fraud_dev.bronze.*` |
-| **03** | `03_bronze_transaction_stream.py` | Auto Loader streaming transaction ingestion | `fraud_dev.bronze.transactions` |
-| **04** | `04_silver_transaction_stream.py` | Micro-batch schema enforcement & quarantine routing | `fraud_dev.silver.transactions` |
-| **05** | `05_fraud_processing.py` | 30m watermarking, deduplication & high-amount rule | `fraud_dev.silver.transaction_fraud_features` |
-| **06** | `06_reference_silver.py` | Reference data cleansing, casting & deduplication | `fraud_dev.silver.customers`, `merchants` |
-| **07** | `07_transaction_enrichment.py` | Join transactions with customer & merchant risk scores | `fraud_dev.silver.transaction_enriched_features` |
-| **08** | `08_fraud_feature_assembly.py` | Compute 5m & 10m sliding velocity windows | `fraud_dev.silver.transaction_complete_fraud_features`|
-| **09** | `09_ml_training_v2.py` | Train Logistic Regression model & register in Unity Catalog | `fraud_dev.ml.fraud_detection_model` |
-| **10** | `10_streaming_inference.py` | Dynamic model resolution & real-time fraud scoring | `fraud_dev.silver.transaction_fraud_scored` |
-| **11** | `11_gold_fraud.py` | Generate decision tiers (`BLOCK`, `REVIEW`, `ALLOW`) | `fraud_dev.gold.fraud_transaction_decisions` |
-| **12** | `12_reconciliation_archive.py` | Cross-layer mathematical reconciliation & file archiving | `fraud_dev.control.reconciliation_results` |
-| **13** | `13_failure_recovery_tests.py` | Fault tolerance replay tests & idempotency validation | Verification Reports |
-| **14** | `14_monitoring.py` | Operational telemetry, stuck file audits & failure logs | Telemetry Dashboard |
+## Project structure
 
----
+```text
+├── notebooks/        Guided tour (00), setup job (01 to 04), live job (05 to 09), tests and monitoring (10, 11)
+├── data/             Customers, merchants, labelled past payments and the first payments (simulated, compressed CSV)
+├── web_app/          Web page to send test payments and see the decision
+├── genie/            Chat instructions, example queries and benchmarks
+├── docs/             Data dictionary and images
+├── databricks.yml    Both jobs, the trigger and the chat, deployed as code
+└── Fraud_Detection_Step_by_Step_Guide.pdf
+```
 
-## 🔒 Security & Governance
+## Known limits
 
-* **Unity Catalog Data Isolation**: Separate schemas (`staging`, `bronze`, `silver`, `gold`, `control`, `quarantine`, `ml`) enforce role-based access control (RBAC).
-* **Data Lineage**: Complete automatic lineage tracking from raw landing files down to final gold decision tables.
-* **Delta Lake ACID Guarantees**: Guarantees read consistency during continuous concurrent streaming writes and batch ML retraining.
+- **Minutes, not milliseconds.** A real bank decides before the payment goes through. Here the decision comes a few minutes later, which suits checks after the payment. Faster answers need an always-on stream and a model endpoint, which cost more.
+- **The rules have little weight next to the model.** A payment from abroad adds only 5 points, and the rules count for 30% of the score. This is a choice, and it can be changed in one place in `07_score`.
+- **Late payments.** A payment counts the earlier payments that have arrived by then. If one arrives late, older scores are not changed.
+- **Silver and gold are rebuilt on each run.** This keeps the code simple at this size. With many millions of payments, they should process only new data.
+- **Almost all payments are from one day**, 1 September 2026, so the data cannot show trends over time.
+- **Databricks Free Edition** has a daily compute quota, and a step sometimes has to wait for a free machine. In one test this took five minutes. A step that hangs for 10 minutes is stopped and tried again.

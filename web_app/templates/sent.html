@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Waiting for the decision{% endblock %}
+{% block style %}
+<style>
+  .scroll { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; margin: 20px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 11px 16px; vertical-align: top; }
+  th { font-size: 14px; font-weight: 600; color: var(--soft); }
+  tbody tr { border-top: 1px solid var(--line); }
+  .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code { font-size: 14px; }
+  .time { white-space: nowrap; }
+  #progress { min-height: 24px; }
+  @media (max-width: 640px) {
+    .extra { display: none; }
+    th, td { padding: 10px 8px; font-size: 14px; }
+    .time { white-space: normal; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<h1 id="heading">Sent. Waiting for the decision</h1>
+<p class="soft" id="progress" role="status">Databricks usually needs two to four minutes. This page checks every 15 seconds.</p>
+
+<div class="scroll" tabindex="0" role="region" aria-label="Payments and decisions">
+  <table>
+    <thead><tr><th class="time">Time (UTC)</th><th class="amount">Amount</th><th class="extra">Status</th><th class="extra">Country</th><th>Decision</th><th class="amount extra">Score</th><th>Why</th></tr></thead>
+    <tbody>
+      {% for p in payments %}
+      <tr data-id="{{ p.transaction_id }}">
+        <td>{{ p.transaction_timestamp[11:] }}</td>
+        <td class="amount">₹{{ "{:,.2f}".format(p.amount | float) }}</td>
+        <td class="extra">{{ p.transaction_status.capitalize() }}</td>
+        <td class="extra">{{ p.country_code }}</td>
+        <td class="decision"><span class="chip WAITING">Waiting</span></td>
+        <td class="amount score extra"></td>
+        <td class="why soft"></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="soft">Customer {{ payments[0].customer_id }}. File <code>{{ file_name }}</code></p>
+<p><a class="primary" href="/">Send another payment</a></p>
+
+<script>
+  const started = Date.now();
+  const rows = [...document.querySelectorAll("tr[data-id]")];
+  const progress = document.getElementById("progress");
+  let checks = 0;
+
+  function explain(answer) {
+    if (answer.decision === "QUARANTINE") return "Set aside: " + answer.reasons.toLowerCase().replaceAll("_", " ");
+    if (answer.reasons) return answer.reasons;
+    return answer.decision === "ALLOW" ? "Nothing unusual" : "The model sees a fraud pattern";
+  }
+
+  async function check() {
+    checks += 1;
+    const seconds = Math.round((Date.now() - started) / 1000);
+    try {
+      const response = await fetch("/decisions/{{ file_name }}");
+      if (!response.ok) throw new Error("no answer");
+      const { decisions } = await response.json();
+      for (const row of rows) {
+        const answer = decisions[row.dataset.id];
+        if (!answer) continue;
+        const chip = row.querySelector(".chip");
+        chip.className = "chip " + answer.decision;
+        chip.textContent = answer.decision.charAt(0) + answer.decision.slice(1).toLowerCase();
+        row.querySelector(".score").textContent = answer.score ?? "";
+        row.querySelector(".why").textContent = explain(answer);
+      }
+      if (rows.every((row) => decisions[row.dataset.id])) {
+        document.getElementById("heading").textContent = document.title = "Decision received";
+        // If the first check already has the answer, this page was opened again later
+        progress.textContent = checks > 1
+          ? `This took about ${Math.floor(seconds / 60)} min ${seconds % 60} s.`
+          : "All payments have a decision.";
+        return;
+      }
+      progress.textContent = `Waiting for ${Math.floor(seconds / 60)} min ${seconds % 60} s. Databricks usually needs two to four minutes.`;
+    } catch {
+      progress.textContent = "Databricks did not answer. Trying again in 15 seconds.";
+    }
+    if (seconds > 900) {
+      progress.textContent = "No decision after 15 minutes. Open fraud_live_job in Databricks to see what happened.";
+      return;
+    }
+    setTimeout(check, 15000);
+  }
+  setTimeout(check, 15000);
+</script>
+{% endblock %}

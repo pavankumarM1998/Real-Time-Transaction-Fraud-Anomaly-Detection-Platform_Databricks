@@ -1,17 +1,127 @@
-bundle:
-  name: fraud_anomaly_detection_platform
+# Everything the fraud platform needs in Databricks. See README.md for the setup steps.
+#   databricks bundle deploy --profile fraud
+#   databricks bundle run fraud_setup_job --profile fraud
 
-include:
-  - resources/*.yml
+bundle:
+  name: fraud_detection
+
+workspace:
+  # Notebooks and data files go to this folder in your home folder
+  file_path: /Workspace/Users/${workspace.current_user.userName}/Fraud_Detection_Platform
+
+sync:
+  paths:
+    - notebooks
+    - data
+
+variables:
+  warehouse_id:
+    description: SQL warehouse used by the Genie chat
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+resources:
+  # The live job's trigger needs this volume before the first run.
+  # The notebook 01_setup creates everything else.
+  schemas:
+    bronze:
+      catalog_name: fraud_detection
+      name: bronze
+      comment: Raw data, exactly as it arrived
+
+  volumes:
+    # New payment files arrive here
+    incoming:
+      catalog_name: fraud_detection
+      schema_name: ${resources.schemas.bronze.name}
+      name: incoming
+      volume_type: MANAGED
+
+  jobs:
+    # Run this once by hand, and again when you want to train a new model
+    fraud_setup_job:
+      name: fraud_setup_job
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: notebooks/01_setup.py
+        - task_key: reference_data
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: notebooks/02_reference_data.py
+        - task_key: train_model
+          depends_on:
+            - task_key: reference_data
+          notebook_task:
+            notebook_path: notebooks/03_train_model.py
+        - task_key: first_payments
+          depends_on:
+            - task_key: train_model
+          notebook_task:
+            notebook_path: notebooks/04_first_payments.py
+
+    # Starts by itself when a payment file arrives, at most once a minute
+    fraud_live_job:
+      name: fraud_live_job
+      max_concurrent_runs: 1
+      trigger:
+        pause_status: UNPAUSED
+        file_arrival:
+          url: ${resources.volumes.incoming.volume_path}/
+          min_time_between_triggers_seconds: 60
+      # If a step hangs for 10 minutes, it is stopped and tried once more.
+      # This is safe, because every step can be repeated.
+      tasks:
+        - task_key: bronze
+          notebook_task:
+            notebook_path: notebooks/05_bronze.py
+          timeout_seconds: 600
+          max_retries: 1
+          retry_on_timeout: true
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: notebooks/06_silver.py
+          timeout_seconds: 600
+          max_retries: 1
+          retry_on_timeout: true
+        - task_key: score
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: notebooks/07_score.py
+          timeout_seconds: 600
+          max_retries: 1
+          retry_on_timeout: true
+        - task_key: gold
+          depends_on:
+            - task_key: score
+          notebook_task:
+            notebook_path: notebooks/08_gold.py
+          timeout_seconds: 600
+          max_retries: 1
+          retry_on_timeout: true
+        - task_key: reconciliation
+          depends_on:
+            - task_key: gold
+          notebook_task:
+            notebook_path: notebooks/09_reconciliation.py
+          timeout_seconds: 600
+          max_retries: 1
+          retry_on_timeout: true
+
+  genie_spaces:
+    # The chat inside Databricks. It reads one view, which has no personal details.
+    ask_about_fraud:
+      title: Ask about payments and fraud
+      description: Ask questions about payments and fraud decisions in plain English. Simulated data.
+      parent_path: ${workspace.file_path}
+      warehouse_id: ${var.warehouse_id}
+      file_path: genie/ask_about_fraud.geniespace.json
 
 targets:
-  dev:
-    mode: development
-    default: true
-    workspace:
-      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
-
   prod:
-    mode: production
-    workspace:
-      root_path: /Shared/.bundle/${bundle.name}/${bundle.target}
+    default: true

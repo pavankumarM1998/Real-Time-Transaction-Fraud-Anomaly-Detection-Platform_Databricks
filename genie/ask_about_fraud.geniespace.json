@@ -1,0 +1,641 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "01f1e9a0000000000000000000000001",
+        "question": [
+          "How many payments were blocked today?"
+        ]
+      },
+      {
+        "id": "01f1e9a0000000000000000000000002",
+        "question": [
+          "Why were payments blocked?"
+        ]
+      },
+      {
+        "id": "01f1e9a0000000000000000000000003",
+        "question": [
+          "Show blocked payments by type of shop as a chart"
+        ]
+      },
+      {
+        "id": "01f1e9a0000000000000000000000004",
+        "question": [
+          "Show the 5 payments with the highest fraud score"
+        ]
+      },
+      {
+        "id": "01f1e9a0000000000000000000000005",
+        "question": [
+          "What is the total amount of blocked payments?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "fraud_detection.gold.payments_chat",
+        "description": [
+          "One row per payment with its fraud score and decision. All data is simulated."
+        ],
+        "column_configs": [
+          {
+            "column_name": "amount",
+            "description": [
+              "Payment amount in Indian rupees"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "amount_vs_customer_avg",
+            "description": [
+              "How many times the customer's usual amount. 1 is usual, 5 is five times as much."
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "country_code",
+            "description": [
+              "Country where the payment was made. IN is India. Every customer lives in India."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "customer_id",
+            "description": [
+              "Customer number. There are no names."
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "customer_risk_level",
+            "description": [
+              "Risk level of the customer: LOW, MEDIUM, HIGH or CRITICAL. Not the risk of the payment."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "decision",
+            "description": [
+              "What the platform decided: ALLOW, REVIEW (a person should look at it) or BLOCK (stopped)"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "fraud_probability",
+            "description": [
+              "Fraud probability from the model, 0 to 1. Empty if the model was not available."
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "fraud_score",
+            "description": [
+              "Final fraud score, 0 to 100: 70% model and 30% rules"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "home_city",
+            "description": [
+              "City where the customer lives"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "home_state",
+            "description": [
+              "Indian state where the customer lives"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "merchant_category",
+            "description": [
+              "Type of shop"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "merchant_id",
+            "description": [
+              "Merchant number"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "merchant_name",
+            "description": [
+              "Name of the shop"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "merchant_risk_level",
+            "description": [
+              "Risk level of the merchant: LOW, MEDIUM or HIGH. Not the risk of the payment."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "payment_method",
+            "description": [
+              "How the customer paid"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "payment_source",
+            "description": [
+              "'initial' for the first 252,000 payments, 'live' for payments that arrived later"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "payments_5m",
+            "description": [
+              "Payments by the same customer in 5 minutes, this one included"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "risk_level",
+            "description": [
+              "Risk level of the payment: LOW, MEDIUM, HIGH or CRITICAL"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "rule_reasons",
+            "description": [
+              "The fraud rules that matched, separated by commas. Empty if none matched."
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "rule_score",
+            "description": [
+              "Points from the seven fraud rules, 0 to 100"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "scored_by",
+            "description": [
+              "'model and rules', or 'rules only' if the model was not available"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "transaction_id",
+            "description": [
+              "Payment number"
+            ],
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "transaction_status",
+            "description": [
+              "SUCCESS, FAILED, DECLINED or PENDING. This is the answer of the bank, not our fraud decision."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "transaction_timestamp",
+            "description": [
+              "When the payment was made, in UTC"
+            ],
+            "enable_format_assistance": true
+          }
+        ]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "01f1e9b0000000000000000000000001",
+        "content": [
+          "- A payment is blocked when decision = 'BLOCK'. Do not use transaction_status for this: FAILED and DECLINED come from the bank, not from our fraud check.\n- 'Flagged' or 'suspicious' payments are those with decision 'BLOCK' or 'REVIEW'.\n- 'How many payments' counts every payment, whatever its status or decision.\n- All amounts are in Indian rupees. Write them with the sign ₹ and 2 decimal places.\n- The first 250,000 payments are all from 1 September 2026, and 2,000 more are from 2 and 3 October 2026. Live payments are dated when they were sent, so many days have no payments. If a period has none, say so and give the dates that have data.\n- Because almost all payments are from one day, do not describe a trend over days, weeks or months. Say that there is not enough data for a trend.\n- The block rate is COUNT_IF(decision = 'BLOCK') / COUNT(*). In SQL, keep it as a fraction from 0 to 1. In the written answer, say it as a percentage with 3 decimal places, because it is very small.\n- When you compare block rates and a group has fewer than 20 blocked payments, add the sentence: The numbers are small, so the difference may be chance.\n- 'High-risk merchants' means merchant_risk_level = 'HIGH'. 'High-risk customers' means customer_risk_level IN ('HIGH', 'CRITICAL').\n- 'From abroad' means country_code <> 'IN'.\n- rule_reasons can hold several reasons. To find one, use rule_reasons LIKE '%reason%'. The reasons are: Large amount, Far above usual amount, Many payments in 5 min, Large total in 10 min, Repeated failed payments, High-risk merchant, Payment from abroad.\n- Filter all other names with = and the exact value. Payment methods are UPI, CREDIT_CARD, DEBIT_CARD, NET_BANKING, WALLET.\n- For date ranges, always include the whole last day: use DATE(transaction_timestamp) BETWEEN first_day AND last_day. 'Today' is DATE(transaction_timestamp) = CURRENT_DATE().\n- In a top or bottom list, include every row that ties for the last place.\n- If someone asks why a payment was blocked, show fraud_score, fraud_probability, rule_reasons, amount_vs_customer_avg and payments_5m. If rule_reasons is empty, say that the model saw a fraud pattern.\n- There are no customer names, phone numbers, emails, birth dates, devices or IP addresses. If asked, say they are not available. Do not guess.\n- All data is simulated. The decisions come from a model and can be wrong. Never say that a customer is a criminal.\n- Use simple words in answers."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "01f1e9c0000000000000000000000001",
+        "question": [
+          "How many payments were blocked today?"
+        ],
+        "sql": [
+          "SELECT COUNT(*) AS blocked_payments\n",
+          "FROM fraud_detection.gold.payments_chat\n",
+          "WHERE decision = 'BLOCK'\n",
+          "  AND DATE(transaction_timestamp) = CURRENT_DATE()"
+        ]
+      },
+      {
+        "id": "01f1e9c0000000000000000000000002",
+        "question": [
+          "Show the block rate by type of shop"
+        ],
+        "sql": [
+          "SELECT merchant_category, COUNT(*) AS payments, COUNT_IF(decision = 'BLOCK') AS blocked_payments,\n",
+          "  COUNT_IF(decision = 'BLOCK') / COUNT(*) AS block_rate\n",
+          "FROM fraud_detection.gold.payments_chat\n",
+          "GROUP BY merchant_category\n",
+          "ORDER BY block_rate DESC"
+        ]
+      },
+      {
+        "id": "01f1e9c0000000000000000000000003",
+        "question": [
+          "Why were payments blocked?"
+        ],
+        "sql": [
+          "SELECT CASE WHEN rule_reasons = '' THEN 'Model only, no rule matched' ELSE rule_reasons END AS reason, COUNT(*) AS blocked_payments\n",
+          "FROM fraud_detection.gold.payments_chat\n",
+          "WHERE decision = 'BLOCK'\n",
+          "GROUP BY reason\n",
+          "ORDER BY blocked_payments DESC"
+        ]
+      },
+      {
+        "id": "01f1e9c0000000000000000000000004",
+        "question": [
+          "Show the 5 payments with the highest fraud score"
+        ],
+        "sql": [
+          "SELECT transaction_id, transaction_timestamp, amount, fraud_score, decision, rule_reasons\n",
+          "FROM fraud_detection.gold.payments_chat\n",
+          "QUALIFY RANK() OVER (ORDER BY fraud_score DESC) <= 5\n",
+          "ORDER BY fraud_score DESC"
+        ]
+      },
+      {
+        "id": "01f1e9c0000000000000000000000005",
+        "question": [
+          "Which customers made 5 or more payments within 5 minutes?"
+        ],
+        "sql": [
+          "SELECT customer_id, MAX(payments_5m) AS most_payments_in_5_minutes\n",
+          "FROM fraud_detection.gold.payments_chat\n",
+          "WHERE payments_5m >= 5\n",
+          "GROUP BY customer_id\n",
+          "ORDER BY most_payments_in_5_minutes DESC"
+        ]
+      }
+    ]
+  },
+  "benchmarks": {
+    "questions": [
+      {
+        "id": "01f1e9e0000000000000000000000001",
+        "question": [
+          "How many payments are there in total?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000002",
+        "question": [
+          "How many payments were blocked?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS blocked_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000003",
+        "question": [
+          "How many payments need a review?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS review_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'REVIEW'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000004",
+        "question": [
+          "Show the number of payments for each decision"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT decision, COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "GROUP BY decision\n",
+              "ORDER BY payments DESC"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000005",
+        "question": [
+          "What is the total amount of blocked payments?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT SUM(amount) AS blocked_amount\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000006",
+        "question": [
+          "What share of payments was blocked?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT_IF(decision = 'BLOCK') / COUNT(*) AS block_rate\n",
+              "FROM fraud_detection.gold.payments_chat"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000007",
+        "question": [
+          "How many blocked payments are there for each payment method?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT payment_method, COUNT(*) AS blocked_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'\n",
+              "GROUP BY payment_method\n",
+              "ORDER BY blocked_payments DESC"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000008",
+        "question": [
+          "Which type of shop has the most blocked payments?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT merchant_category, COUNT(*) AS blocked_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'\n",
+              "GROUP BY merchant_category\n",
+              "HAVING COUNT(*) = (\n",
+              "  SELECT MAX(blocked)\n",
+              "  FROM (SELECT COUNT(*) AS blocked FROM fraud_detection.gold.payments_chat WHERE decision = 'BLOCK' GROUP BY merchant_category)\n",
+              ")"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000009",
+        "question": [
+          "What is the average amount of a payment by decision?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT decision, AVG(amount) AS average_amount\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "GROUP BY decision\n",
+              "ORDER BY average_amount DESC"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000010",
+        "question": [
+          "How many payments were declined by the bank?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS declined_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE transaction_status = 'DECLINED'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000011",
+        "question": [
+          "How many flagged payments were there at high-risk merchants?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS flagged_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision IN ('BLOCK', 'REVIEW')\n",
+              "  AND merchant_risk_level = 'HIGH'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000012",
+        "question": [
+          "How many payments matched the rule for amounts far above usual?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE rule_reasons LIKE '%Far above usual amount%'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000013",
+        "question": [
+          "How many payments did customers from Kerala make?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE home_state = 'Kerala'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000014",
+        "question": [
+          "How many payments were made with UPI in the travel category?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE payment_method = 'UPI'\n",
+              "  AND merchant_category = 'TRAVEL'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000015",
+        "question": [
+          "How many payments were made in total from 2 to 3 October 2026?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE DATE(transaction_timestamp) BETWEEN '2026-10-02' AND '2026-10-03'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000016",
+        "question": [
+          "How many payments of 50,000 rupees or more were there?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE amount >= 50000"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000017",
+        "question": [
+          "Blocked payments per city where the customer lives"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT home_city, COUNT(*) AS blocked_payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'\n",
+              "GROUP BY home_city\n",
+              "ORDER BY blocked_payments DESC"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000018",
+        "question": [
+          "How many payments came from abroad?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE country_code <> 'IN'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000019",
+        "question": [
+          "How many blocked payments did no rule match?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE decision = 'BLOCK'\n",
+              "  AND rule_reasons = ''"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1e9e0000000000000000000000020",
+        "question": [
+          "How many payments were scored by the rules only?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS payments\n",
+              "FROM fraud_detection.gold.payments_chat\n",
+              "WHERE scored_by = 'rules only'"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

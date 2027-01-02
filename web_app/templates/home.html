@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Send a test payment{% endblock %}
+{% block style %}
+<style>
+  .tests { border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); overflow: hidden; }
+  .tests form + form { border-top: 1px solid var(--line); }
+  .tests button { width: 100%; display: grid; grid-template-columns: 190px 1fr auto; gap: 16px; align-items: center; text-align: left; padding: 14px 18px; background: none; border: 0; cursor: pointer; }
+  .tests button:hover { background: var(--page); }
+  .tests button:focus-visible { outline-offset: -3px; }
+  .tests strong { font-weight: 600; }
+  .expected { font-size: 14px; color: var(--soft); }
+  .own { background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  label { display: block; font-size: 14px; color: var(--soft); }
+  label select, label input { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); }
+  option { background: var(--sheet); color: var(--ink); }
+  .wide { grid-column: 1 / -1; }
+  @media (max-width: 640px) {
+    .tests button { grid-template-columns: 1fr; gap: 2px; }
+    .own { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<h1>Send a test payment</h1>
+<p class="soft">Each payment goes to Databricks as a file. The live job starts by itself, scores the payment and decides: allow, review or block. All customers and shops are made up.</p>
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+<h2>Ready-made tests</h2>
+<div class="tests">
+  {% for name, test in scenarios.items() %}
+  <form action="/scenario/{{ name }}" method="post">
+    <button>
+      <strong>{{ test.title }}</strong>
+      <span>{{ test.text }}</span>
+      <span class="expected">Expect: {{ test.expected }}</span>
+    </button>
+  </form>
+  {% endfor %}
+</div>
+
+<h2>Make your own</h2>
+<form class="own" action="/payment" method="post">
+  <label>Customer
+    <select name="customer_id">
+      {% for c in customers %}<option value="{{ c.customer_id }}">{{ c.customer_id }}, {{ c.city }} (usually ₹{{ "{:,.0f}".format(c.usual_amount) }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Shop
+    <select name="merchant_id">
+      {% for m in merchants %}<option value="{{ m.merchant_id }}">{{ m.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Amount in rupees
+    <input name="amount" type="number" min="1" max="10000000" step="0.01" value="1500" required>
+  </label>
+  <label>Payment method
+    <select name="payment_method">
+      {% for method in methods %}<option value="{{ method }}">{{ method.replace("_", " ").capitalize() if method != "UPI" else "UPI" }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="wide">Country of the payment
+    <select name="country">
+      {% for code, country in countries.items() %}<option value="{{ code }}">{{ country }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="wide"><button class="primary">Send payment</button></div>
+</form>
+{% endblock %}
