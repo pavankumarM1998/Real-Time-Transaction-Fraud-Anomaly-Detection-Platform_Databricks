@@ -17,9 +17,11 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     average_precision_score,
     confusion_matrix,
+    f1_score,
     precision_recall_curve,
     precision_score,
     recall_score,
+    roc_auc_score,
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -128,7 +130,8 @@ print("Decision threshold:", round(decision_threshold, 4))
 # MAGIC ## Test on payments the model has never seen
 # MAGIC - **Precision:** of the payments we flag, how many are really fraud?
 # MAGIC - **Recall:** of the real fraud, how much do we catch?
-# MAGIC - **PR-AUC:** one number for both, over all thresholds. 1.0 is perfect.
+# MAGIC - **F1:** precision and recall in one number.
+# MAGIC - **PR-AUC** and **ROC-AUC:** how good the model is over all thresholds. 1.0 is perfect.
 # MAGIC
 # MAGIC The data is simulated, and its fraud is easy to recognise. Expect lower numbers on real payments.
 
@@ -139,13 +142,17 @@ test_flagged = test_probability >= decision_threshold
 
 test_precision = float(precision_score(test["is_fraud"], test_flagged))
 test_recall = float(recall_score(test["is_fraud"], test_flagged))
+test_f1 = float(f1_score(test["is_fraud"], test_flagged))
 test_pr_auc = float(average_precision_score(test["is_fraud"], test_probability))
+test_roc_auc = float(roc_auc_score(test["is_fraud"], test_probability))
 
 normal_ok, false_alarms, missed_fraud, caught_fraud = confusion_matrix(test["is_fraud"], test_flagged).ravel()
 
 print("Precision:", round(test_precision, 4))
 print("Recall:   ", round(test_recall, 4))
+print("F1:       ", round(test_f1, 4))
 print("PR-AUC:   ", round(test_pr_auc, 4))
+print("ROC-AUC:  ", round(test_roc_auc, 4))
 print("Fraud caught:", caught_fraud, "- fraud missed:", missed_fraud, "- false alarms:", false_alarms)
 
 # COMMAND ----------
@@ -165,7 +172,9 @@ with mlflow.start_run(run_name="fraud_logistic_regression"):
     mlflow.log_metric("decision_threshold", decision_threshold)
     mlflow.log_metric("test_precision", test_precision)
     mlflow.log_metric("test_recall", test_recall)
+    mlflow.log_metric("test_f1", test_f1)
     mlflow.log_metric("test_pr_auc", test_pr_auc)
+    mlflow.log_metric("test_roc_auc", test_roc_auc)
 
     saved_model = mlflow.sklearn.log_model(
         model,

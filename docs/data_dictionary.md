@@ -32,15 +32,16 @@ A payment file is a CSV file named `transactions_<yyyymmdd>_<hhmmss>_<number>.cs
 |---|---|---|
 | `bronze.transactions` | a payment as it arrived | The 14 columns as text, with `payment_source` (`initial` or `live`), `source_file` and `loaded_at` |
 | `bronze.customers`, `bronze.merchants`, `bronze.fraud_labels` | a line of the file | The reference files as text |
-| `silver.customers` | a customer | Usual payment amount, home city, state and country, risk level |
+| `silver.customers` | a customer | Usual payment amount, monthly spend, home city, state and country, risk level |
 | `silver.merchants` | a merchant | Category, risk level, fraud rate and chargeback rate |
+| `silver.customers_quarantine`, `silver.merchants_quarantine` | a bad customer or merchant | The same columns and the `error_code` |
 | `silver.fraud_labels` | a past payment | What the model learns from. `is_fraud` is 1 or 0. |
 | `silver.transactions` | a good payment | Clean columns with the correct types |
 | `silver.transactions_quarantine` | a bad payment | The original text and the `error_code` |
 | `silver.transaction_scores` | a scored payment | Velocity, rule points, model probability and final score |
 | `gold.fraud_transaction_decisions` | a payment | The decision and everything that explains it |
-| `gold.customer_fraud_summary` | a customer | Payments, amounts, blocked and review counts |
-| `gold.merchant_fraud_summary` | a merchant | Payments, amounts, blocked and review counts |
+| `gold.customer_fraud_summary` | a customer | Payments and amounts: total, blocked, for review and suspected fraud. Average and highest score, highest risk level and last payment. |
+| `gold.merchant_fraud_summary` | a merchant | The same as for customers, with the merchant's category and without the last payment |
 | `gold.payments_chat` (view) | a payment | For the chat, without customer names, devices or IP addresses |
 | `control.file_log` | a file received | Accepted or rejected, and why |
 | `control.model_status` | a model version | Test results, threshold, and which version is active |
@@ -66,6 +67,8 @@ A payment file is a CSV file named `transactions_<yyyymmdd>_<hhmmss>_<number>.cs
 ## Quarantine reasons
 
 `MISSING_TRANSACTION_ID`, `MISSING_CUSTOMER_ID`, `MISSING_MERCHANT_ID`, `INVALID_TRANSACTION_TIMESTAMP`, `INVALID_AMOUNT`, `NON_POSITIVE_AMOUNT`, `INVALID_TRANSACTION_STATUS`, `UNSUPPORTED_CURRENCY`, `UNKNOWN_CUSTOMER`, `UNKNOWN_MERCHANT`, `DUPLICATE_TRANSACTION`
+
+For customers and merchants: `MISSING_CUSTOMER_ID`, `MISSING_CUSTOMER_NAME`, `MISSING_MERCHANT_ID`, `MISSING_MERCHANT_NAME`, `MISSING_CATEGORY`, `INVALID_RISK_LEVEL`, `NEGATIVE_AMOUNT`, `INVALID_RATE`. A payment of a quarantined customer or merchant gets `UNKNOWN_CUSTOMER` or `UNKNOWN_MERCHANT`.
 
 ## Reasons for rejecting a file
 

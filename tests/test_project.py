@@ -58,6 +58,13 @@ def test_every_ready_made_test_gives_a_good_file(name):
     assert (float(rows[0]["amount"]) < 0) == (name == "broken")
 
 
+def test_reference_files_have_the_columns_we_need():
+    for table, needed in find_value("02_reference_data", "needed_columns").items():
+        path = next((PROJECT / "data/reference").glob(f"{table}_*.csv.gz"))
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            assert set(needed) <= set(file.readline().strip().split(","))
+
+
 def test_web_page_customers_and_merchants_exist():
     for table, known in (("customers", web_page.CUSTOMERS), ("merchants", web_page.MERCHANTS)):
         path = next((PROJECT / "data/reference").glob(f"{table}_*.csv.gz"))

@@ -33,6 +33,7 @@ spark.sql(f"USE CATALOG {catalog}")
 # MAGIC   t.transaction_id,
 # MAGIC   t.transaction_timestamp,
 # MAGIC   t.amount,
+# MAGIC   t.currency_code,
 # MAGIC   t.payment_method,
 # MAGIC   t.transaction_status,
 # MAGIC   t.country_code,
@@ -88,7 +89,12 @@ spark.sql(f"USE CATALOG {catalog}")
 # MAGIC   COUNT_IF(decision = 'BLOCK') AS blocked_payments,
 # MAGIC   COUNT_IF(decision = 'REVIEW') AS review_payments,
 # MAGIC   COALESCE(SUM(amount) FILTER (WHERE decision = 'BLOCK'), 0) AS blocked_amount,
+# MAGIC   COUNT_IF(is_suspected_fraud) AS suspected_payments,
+# MAGIC   COALESCE(SUM(amount) FILTER (WHERE is_suspected_fraud), 0) AS suspected_amount,
+# MAGIC   ROUND(100 * COUNT_IF(is_suspected_fraud) / COUNT(*), 2) AS suspected_percentage,
+# MAGIC   ROUND(AVG(fraud_score), 2) AS average_fraud_score,
 # MAGIC   MAX(fraud_score) AS highest_fraud_score,
+# MAGIC   MAX_BY(risk_level, fraud_score) AS highest_risk_level,
 # MAGIC   MAX(transaction_timestamp) AS last_payment_at
 # MAGIC FROM gold.fraud_transaction_decisions
 # MAGIC GROUP BY customer_id
@@ -107,13 +113,19 @@ spark.sql(f"USE CATALOG {catalog}")
 # MAGIC SELECT
 # MAGIC   merchant_id,
 # MAGIC   merchant_name,
+# MAGIC   MAX(merchant_category) AS merchant_category,
 # MAGIC   merchant_risk_level,
 # MAGIC   COUNT(*) AS payments,
 # MAGIC   SUM(amount) AS total_amount,
 # MAGIC   COUNT_IF(decision = 'BLOCK') AS blocked_payments,
 # MAGIC   COUNT_IF(decision = 'REVIEW') AS review_payments,
 # MAGIC   COALESCE(SUM(amount) FILTER (WHERE decision = 'BLOCK'), 0) AS blocked_amount,
-# MAGIC   MAX(fraud_score) AS highest_fraud_score
+# MAGIC   COUNT_IF(is_suspected_fraud) AS suspected_payments,
+# MAGIC   COALESCE(SUM(amount) FILTER (WHERE is_suspected_fraud), 0) AS suspected_amount,
+# MAGIC   ROUND(100 * COUNT_IF(is_suspected_fraud) / COUNT(*), 2) AS suspected_percentage,
+# MAGIC   ROUND(AVG(fraud_score), 2) AS average_fraud_score,
+# MAGIC   MAX(fraud_score) AS highest_fraud_score,
+# MAGIC   MAX_BY(risk_level, fraud_score) AS highest_risk_level
 # MAGIC FROM gold.fraud_transaction_decisions
 # MAGIC GROUP BY merchant_id, merchant_name, merchant_risk_level
 

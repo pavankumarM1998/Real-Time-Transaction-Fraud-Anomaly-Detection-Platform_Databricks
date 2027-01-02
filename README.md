@@ -95,6 +95,8 @@ An earlier version of this project calculated velocity from the dates of the pas
 | A file with a wrong name, wrong columns or no payments | The file is rejected, and the reason is logged. |
 | A file name that was already received | The file is rejected. |
 | A payment without an ID, with an invalid date or amount, in another currency, or with an unknown customer or merchant | It goes to quarantine with a reason. The other payments in the file continue. |
+| A customer or merchant without a name, or with an impossible risk level, amount or rate | It goes to its own quarantine table with a reason. |
+| A customer, merchant or training file with a missing column or an unreadable number | The load stops with a clear error. |
 | The same payment sent twice | It counts once. The second copy goes to quarantine. |
 | The model cannot be loaded | The rules decide alone, and the payment is marked `rules only`. |
 
@@ -109,6 +111,8 @@ Reconciliation then compares the files, bronze, silver, scores, gold, the summar
 | The same payments sent in a second file | Counted once, and the copy is in quarantine |
 | A file without a column, with a wrong name, or with a name used before | Rejected, each with its reason |
 | The model switched off | The rules decided alone |
+| A step that stopped before it saved everything | The next run repaired it, and nothing was counted twice |
+| Eight bad customers and merchants in the reference files | All in quarantine, each with its reason |
 | One payment deleted from gold | Caught by 8 checks |
 | ₹10 moved between two payments, so the total stayed equal | Caught by the payment-by-payment checks |
 | One `BLOCK` changed to `ALLOW` | Caught |

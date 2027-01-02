@@ -15,8 +15,9 @@
 # MAGIC | A file without the `amount` column | The file is rejected |
 # MAGIC | A file with a wrong name | The file is rejected |
 # MAGIC | The model is not available | The rules decide alone |
+# MAGIC | A step stops before it has saved everything | The next run repairs it, and nothing is counted twice |
 # MAGIC
-# MAGIC Run it by hand. It takes about 10 minutes, because it waits for the live job, just like a real payment. **The test payments are deleted at the end.**
+# MAGIC Run it by hand. It takes about 12 minutes, because it waits for the live job, just like a real payment. **The test payments are deleted at the end.**
 
 # COMMAND ----------
 
@@ -168,6 +169,30 @@ check("Without a model, the rules decide", "rules only",
 check("The large payment is sent for review", "REVIEW",
       spark.sql(f"SELECT MAX(decision) FROM {gold} WHERE transaction_id = '{test_id}_5'").first()[0])
 check("File name that was used before", "FILE_ALREADY_RECEIVED", reject_reason(first_file))
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## A step stops before it has saved everything
+# MAGIC We take the good payment out of gold, as if `08_gold` had stopped halfway. Then we run all the live steps again, without any new file. The payment must come back, and no table may grow.
+
+# COMMAND ----------
+
+def count_rows():
+    """The number of rows in each table of the live job."""
+    tables = ["bronze.transactions", "silver.transactions", quarantine, "silver.transaction_scores", gold]
+    return [number(f"SELECT COUNT(*) FROM {table}") for table in tables]
+
+
+rows_before = count_rows()
+
+spark.sql(f"DELETE FROM {gold} WHERE transaction_id = '{test_id}_1'")
+
+for step in ["05_bronze", "06_silver", "07_score", "08_gold", "09_reconciliation"]:
+    dbutils.notebook.run(f"./{step}", 600)
+
+check("The lost payment is back in gold", 1, number(f"SELECT COUNT(*) FROM {gold} WHERE transaction_id = '{test_id}_1'"))
+check("Running every step again adds nothing twice", rows_before, count_rows())
 
 # COMMAND ----------
 

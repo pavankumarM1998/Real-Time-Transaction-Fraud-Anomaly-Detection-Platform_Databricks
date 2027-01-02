@@ -222,20 +222,22 @@ compare("Payments: chat and gold", payments_in_gold, number("SELECT COUNT(*) FRO
 
 # MAGIC %md
 # MAGIC ## Check 7: reference data and model
-# MAGIC More than one active model would be a mistake. With no active model the rules decide alone, which is allowed.
+# MAGIC Every customer and merchant must be either good or in quarantine. More than one active model would be a mistake. With no active model the rules decide alone, which is allowed.
 
 # COMMAND ----------
 
 compare(
     "Customers: bronze and silver",
-    expected=number("SELECT COUNT(DISTINCT customer_id) FROM bronze.customers"),
-    actual=number("SELECT COUNT(*) FROM silver.customers"),
+    expected=number("SELECT COUNT(DISTINCT NULLIF(TRIM(customer_id), '')) FROM bronze.customers"),
+    actual=number("SELECT COUNT(customer_id) FROM silver.customers")
+    + number("SELECT COUNT(customer_id) FROM silver.customers_quarantine"),
 )
 
 compare(
     "Merchants: bronze and silver",
-    expected=number("SELECT COUNT(DISTINCT merchant_id) FROM bronze.merchants"),
-    actual=number("SELECT COUNT(*) FROM silver.merchants"),
+    expected=number("SELECT COUNT(DISTINCT NULLIF(TRIM(merchant_id), '')) FROM bronze.merchants"),
+    actual=number("SELECT COUNT(merchant_id) FROM silver.merchants")
+    + number("SELECT COUNT(merchant_id) FROM silver.merchants_quarantine"),
 )
 
 compare(
